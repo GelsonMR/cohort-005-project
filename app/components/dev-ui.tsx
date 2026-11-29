@@ -1,9 +1,52 @@
 import { useState } from "react";
-import { Form, useLocation } from "react-router";
+import { Form, useFetcher, useLocation } from "react-router";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import type { UserRole } from "~/db/schema";
-import { ChevronDown, ChevronUp, Globe } from "lucide-react";
+import { Bell, ChevronDown, ChevronUp, Globe } from "lucide-react";
+import { receivableBy } from "~/components/notification-feed-prototype/catalogue";
+
+// PROTOTYPE (wayfinder #21): send a catalogue Notification to the current user.
+function SendTestNotification({ user, isTeamAdmin }: { user: DevUser; isTeamAdmin: boolean }) {
+  const fetcher = useFetcher<{ ok: boolean; error?: string; label?: string; to?: string }>();
+  const options = receivableBy({ role: user.role, isTeamAdmin });
+  const roleName = isTeamAdmin ? "Team Admin" : { admin: "Platform Admin", instructor: "Instructor", student: "Student" }[user.role as string] ?? user.role;
+  return (
+    <div className="mt-3 border-t border-dashed pt-3">
+      <div className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Bell className="size-3" />
+        Test Notification (prototype)
+      </div>
+      <div className="mb-1.5 text-xs">
+        To <span className="font-medium">{user.name}</span>{" "}
+        <span className="text-muted-foreground">({roleName})</span>
+      </div>
+      <fetcher.Form
+        method="post"
+        action="/api/prototype-send-notification"
+        className="flex gap-1.5"
+      >
+        <select name="kind" className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1.5 text-sm">
+          {options.map((n) => (
+            <option key={n.kind} value={n.kind}>
+              {n.label} (as {n.recipient})
+            </option>
+          ))}
+        </select>
+        <Button size="sm" type="submit" disabled={fetcher.state !== "idle"}>
+          Send
+        </Button>
+      </fetcher.Form>
+      {fetcher.state === "idle" && fetcher.data && (
+        <div className={cn("mt-1.5 text-xs", fetcher.data.ok ? "text-green-600" : "text-red-600")}>
+          {fetcher.data.ok
+            ? `Sent "${fetcher.data.label}" to ${fetcher.data.to}. Watch the bell.`
+            : `Failed: ${fetcher.data.error}`}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface DevUser {
   id: number;
@@ -17,6 +60,7 @@ interface DevUIProps {
   devCountry: string | null;
   countryTierInfo: { tier: number; discount: number; label: string };
   countries: { code: string; name: string }[];
+  isTeamAdmin?: boolean;
 }
 
 const roleBadgeColors: Record<string, string> = {
@@ -40,7 +84,7 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
-export function DevUI({ users, currentUser, devCountry, countryTierInfo, countries }: DevUIProps) {
+export function DevUI({ users, currentUser, devCountry, countryTierInfo, countries, isTeamAdmin = false }: DevUIProps) {
   const [minimized, setMinimized] = useState(false);
   const [open, setOpen] = useState(false);
   const location = useLocation();
@@ -166,6 +210,14 @@ export function DevUI({ users, currentUser, devCountry, countryTierInfo, countri
             </div>
           )}
         </div>
+
+        {currentUser && (
+          <SendTestNotification
+            key={currentUser.id}
+            user={currentUser}
+            isTeamAdmin={isTeamAdmin}
+          />
+        )}
       </div>
     </div>
   );

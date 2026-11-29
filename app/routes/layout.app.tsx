@@ -5,6 +5,37 @@ import { DevUI } from "~/components/dev-ui";
 import { Toaster } from "sonner";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
+// PROTOTYPE (wayfinder #21): Notification Feed variants.
+import { getKnockFeedConfig } from "~/lib/notification-feed-prototype.server";
+import { FeedProvider, useFeed } from "~/components/notification-feed-prototype/feed";
+import { VariantABell, name as nameA } from "~/components/notification-feed-prototype/variant-a-bell";
+import { VariantBDrawer, name as nameB } from "~/components/notification-feed-prototype/variant-b-drawer";
+import { VariantCNavItem, name as nameC } from "~/components/notification-feed-prototype/variant-c-inbox";
+import { PrototypeSwitcher, usePrototypeVariant } from "~/components/prototype-switcher";
+
+const FEED_VARIANTS = [
+  { key: "A", name: nameA },
+  { key: "B", name: nameB },
+  { key: "C", name: nameC },
+  { key: "D", name: "Bell for all + Inbox for staff" },
+];
+
+// Variant D: who gets "Open inbox" → Inbox page (with category filters).
+// Team Admins count as admins here; drop isTeamAdmin to treat them as Students.
+export function canUseInbox(role: string | undefined, isTeamAdmin: boolean) {
+  return role === "instructor" || role === "admin" || isTeamAdmin;
+}
+
+function FeedState() {
+  const feed = useFeed();
+  if (!feed) return <>no user</>;
+  const { unseen_count, unread_count, total_count } = feed.meta;
+  return (
+    <>
+      unseen {unseen_count} · unread {unread_count} · total {total_count} · last: {feed.lastAction}
+    </>
+  );
+}
 import { eq, and, or, sql, desc } from "drizzle-orm";
 import { db } from "~/db";
 import {
@@ -213,6 +244,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     countryTierInfo,
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
+    knockFeed: currentUserId ? getKnockFeedConfig(currentUserId) : null,
   };
 }
 
@@ -225,14 +257,33 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countryTierInfo,
     countries,
     isTeamAdmin: userIsTeamAdmin,
+    knockFeed,
   } = loaderData;
+  const variant = usePrototypeVariant(FEED_VARIANTS.map((v) => v.key));
 
   return (
+    <FeedProvider config={knockFeed}>
     <div className="flex h-screen overflow-hidden">
       <Sidebar
         currentUser={currentUser}
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
+        headerSlot={
+          variant === "A" ? (
+            <VariantABell />
+          ) : variant === "D" ? (
+            <VariantABell
+              seeAllHref={
+                canUseInbox(currentUser?.role, userIsTeamAdmin)
+                  ? "/prototype/notifications"
+                  : undefined
+              }
+            />
+          ) : undefined
+        }
+        navSlot={
+          variant === "B" ? <VariantBDrawer /> : variant === "C" ? <VariantCNavItem /> : undefined
+        }
       />
       <main className="flex-1 overflow-y-auto">
         <Outlet />
@@ -243,8 +294,13 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         devCountry={devCountry}
         countryTierInfo={countryTierInfo}
         countries={countries}
+        isTeamAdmin={userIsTeamAdmin}
       />
       <Toaster position="bottom-right" richColors closeButton />
+      <PrototypeSwitcher variants={FEED_VARIANTS} current={variant}>
+        <FeedState />
+      </PrototypeSwitcher>
     </div>
+    </FeedProvider>
   );
 }
