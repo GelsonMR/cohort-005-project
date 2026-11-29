@@ -116,3 +116,7 @@ _Avoid_: Activity feed, Notification Center
 **Inbox**:
 The page where an Instructor, Platform Admin or Team Admin sees all their Notifications and filters them by kind. Other Students don't have one.
 _Avoid_: Notifications page, Notification Center
+
+**Notification Preference**:
+A person's choice to get or mute one kind of Notification. A muted kind is never sent to them.
+_Avoid_: Subscription, Notification setting, Opt-out
