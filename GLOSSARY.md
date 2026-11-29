@@ -110,5 +110,9 @@ A message Cadence sends a person to tell them something that concerns them has h
 _Avoid_: Alert, Message, Activity
 
 **Notification Feed**:
-The place inside Cadence where a person sees their Notifications.
-_Avoid_: Inbox, Activity feed
+The short list of a person's recent Notifications, opened from the bell. Everyone has one.
+_Avoid_: Activity feed, Notification Center
+
+**Inbox**:
+The page where an Instructor, Platform Admin or Team Admin sees all their Notifications and filters them by kind. Other Students don't have one.
+_Avoid_: Notifications page, Notification Center
