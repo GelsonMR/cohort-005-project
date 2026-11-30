@@ -46,6 +46,8 @@ export const NotificationType = {
   DiscussionQuestion: "discussion-question",
   // Category: discussion-reply
   DiscussionReply: "discussion-reply",
+  // Category: open-refund-request
+  RefundRequestOpened: "refund-request-opened",
 } as const;
 
 export type NotificationType =
