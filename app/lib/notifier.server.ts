@@ -1,6 +1,11 @@
 import Knock, { signUserToken } from "@knocklabs/node";
 import type { UserRole } from "~/db/schema";
-import type { NotificationData, NotificationType } from "~/lib/notifications";
+import {
+  PREFERENCE_DEFAULTS,
+  type NotificationData,
+  type NotificationType,
+  type PreferenceCategory,
+} from "~/lib/notifications";
 
 // ─── The Notifier ───
 // The one place in Cadence that talks to Knock. Domain actions take a Notifier
@@ -32,6 +37,17 @@ export interface KnockClient {
     idempotencyKey: string
   ): Promise<void>;
   identify(user: KnockUser): Promise<void>;
+  /**
+   * The categories this user has set in their default preference set. A
+   * category they never touched may be missing.
+   */
+  getPreferences(userId: string): Promise<Record<string, boolean>>;
+  /** Sets one category in the user's default preference set, keeping the rest. */
+  setPreference(
+    userId: string,
+    category: PreferenceCategory,
+    enabled: boolean
+  ): Promise<void>;
 }
 
 /** Someone in Cadence's database, with the details Knock is kept up to date with. */
@@ -67,6 +83,17 @@ export type Notifier = {
    * configured.
    */
   issueFeedAccess(person: Person): Promise<FeedAccess | null>;
+  /**
+   * Whether each kind of Notification is on for this person. Knock skips a
+   * muted kind when it delivers. If Knock can't be read, the defaults.
+   */
+  getPreferences(person: Person): Promise<Record<PreferenceCategory, boolean>>;
+  /** Mutes or unmutes one kind for this person. False if Knock failed. */
+  setPreference(
+    person: Person,
+    category: PreferenceCategory,
+    enabled: boolean
+  ): Promise<boolean>;
 };
 
 export type NotifierConfig = {
@@ -131,6 +158,36 @@ export function createNotifier(
         feedChannelId,
       };
     },
+
+    async getPreferences(person) {
+      try {
+        const chosen = await client.getPreferences(String(person.id));
+        const preferences = { ...PREFERENCE_DEFAULTS };
+        for (const category of Object.keys(
+          preferences
+        ) as PreferenceCategory[]) {
+          const value = chosen[category];
+          if (typeof value === "boolean") preferences[category] = value;
+        }
+        return preferences;
+      } catch (error) {
+        log(`Knock: could not read preferences for user ${person.id}`, error);
+        return { ...PREFERENCE_DEFAULTS };
+      }
+    },
+
+    async setPreference(person, category, enabled) {
+      try {
+        await client.setPreference(String(person.id), category, enabled);
+        return true;
+      } catch (error) {
+        log(
+          `Knock: could not save ${category} preference for user ${person.id}`,
+          error
+        );
+        return false;
+      }
+    },
   };
 }
 
@@ -154,6 +211,22 @@ export function knockClient(apiKey: string): KnockClient {
     async identify({ id, ...details }) {
       await knock.users.update(id, details);
     },
+    async getPreferences(userId) {
+      const set = await knock.users.getPreferences(userId, "default");
+      // A category can also hold per-channel settings. Cadence only ever
+      // writes plain on/off, so anything else is left to the default.
+      const categories: Record<string, boolean> = {};
+      for (const [category, value] of Object.entries(set.categories ?? {})) {
+        if (typeof value === "boolean") categories[category] = value;
+      }
+      return categories;
+    },
+    async setPreference(userId, category, enabled) {
+      await knock.users.setPreferences(userId, "default", {
+        __persistence_strategy__: "merge",
+        categories: { [category]: enabled },
+      });
+    },
   };
 }
 
@@ -165,6 +238,14 @@ const offlineKnock: KnockClient = {
     );
   },
   async identify() {},
+  async getPreferences() {
+    return {};
+  },
+  async setPreference(userId, category, enabled) {
+    console.info(
+      `Knock is not configured: skipped setting ${category}=${enabled} for user ${userId}`
+    );
+  },
 };
 
 let appNotifier: Notifier | undefined;

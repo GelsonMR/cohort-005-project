@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Popover } from "radix-ui";
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
@@ -259,6 +259,15 @@ export function NotificationBell({ access }: { access: FeedAccess | null }) {
               );
             })}
           </ul>
+          <div className="border-t px-4 py-2.5">
+            <Link
+              to="/settings#notifications"
+              className="text-xs text-primary hover:underline"
+              onClick={() => setOpen(false)}
+            >
+              Notification settings
+            </Link>
+          </div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

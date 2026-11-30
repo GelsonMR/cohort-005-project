@@ -17,11 +17,27 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
+import { getNotifier } from "~/lib/notifier.server";
+import {
+  listNotificationSwitches,
+  setNotificationPreference,
+  type NotificationSwitch,
+} from "~/lib/notification-preferences.server";
+import { PREFERENCE_LABELS, PreferenceCategory } from "~/lib/notifications";
+import { Switch } from "radix-ui";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("profile"),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal("notification-preference"),
+    category: z.nativeEnum(PreferenceCategory),
+    enabled: z.enum(["true", "false"]).transform((value) => value === "true"),
+  }),
+]);
 
 export function meta() {
   return [
@@ -50,6 +66,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const refundRequests = listRefundRequestsForBuyer(db, currentUserId);
+  const notificationSwitches = await listNotificationSwitches(
+    db,
+    getNotifier(),
+    currentUserId
+  );
 
   return {
     user: {
@@ -60,6 +81,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       role: currentUser.role,
     },
     refundRequests,
+    notificationSwitches,
   };
 }
 
@@ -86,6 +108,21 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
+  if (parsed.data.intent === "notification-preference") {
+    const { category, enabled } = parsed.data;
+    const result = await setNotificationPreference(
+      db,
+      getNotifier(),
+      currentUser.id,
+      category,
+      enabled
+    );
+    if (!result.ok) {
+      return data({ preferenceError: result.error }, { status: 400 });
+    }
+    return { preferenceSaved: { category, enabled } };
+  }
+
   const { name, bio } = parsed.data;
 
   db
@@ -98,7 +135,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, refundRequests } = loaderData;
+  const { user, refundRequests, notificationSwitches } = loaderData;
   const openCount = refundRequests.filter(
     (refundRequest) => refundRequest.status === RefundStatus.Open
   ).length;
@@ -139,6 +176,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input type="hidden" name="intent" value="profile" />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -185,6 +223,23 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
               {fetcher.state !== "idle" ? "Saving..." : "Save Changes"}
             </Button>
           </fetcher.Form>
+        </CardContent>
+      </Card>
+
+      <Card id="notifications" className="mt-8 max-w-md scroll-mt-8">
+        <CardHeader>
+          <h2 className="text-lg font-semibold">Notifications</h2>
+          <p className="text-sm text-muted-foreground">
+            Choose which Notifications you get.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {notificationSwitches.map((preference) => (
+            <NotificationSwitchRow
+              key={preference.category}
+              preference={preference}
+            />
+          ))}
         </CardContent>
       </Card>
 
@@ -235,6 +290,64 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
           </CardContent>
         </Card>
       )}
+    </div>
+  );
+}
+
+/** One kind of Notification. Saves as soon as it's flipped. */
+function NotificationSwitchRow({
+  preference,
+}: {
+  preference: NotificationSwitch;
+}) {
+  const fetcher = useFetcher<typeof action>();
+  const { label, description } = PREFERENCE_LABELS[preference.category];
+  const id = `notification-${preference.category}`;
+
+  // Show the new position straight away while it saves.
+  const pending = fetcher.formData?.get("enabled");
+  const enabled =
+    pending === "true" || pending === "false"
+      ? pending === "true"
+      : preference.enabled;
+
+  useEffect(() => {
+    if (fetcher.state !== "idle" || !fetcher.data) return;
+    if ("preferenceSaved" in fetcher.data && fetcher.data.preferenceSaved) {
+      toast.success(
+        fetcher.data.preferenceSaved.enabled
+          ? `${label} turned on.`
+          : `${label} muted.`
+      );
+    }
+    if ("preferenceError" in fetcher.data && fetcher.data.preferenceError) {
+      toast.error(fetcher.data.preferenceError);
+    }
+  }, [fetcher.state, fetcher.data, label]);
+
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div>
+        <Label htmlFor={id}>{label}</Label>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch.Root
+        id={id}
+        checked={enabled}
+        onCheckedChange={(checked) =>
+          fetcher.submit(
+            {
+              intent: "notification-preference",
+              category: preference.category,
+              enabled: String(checked),
+            },
+            { method: "post" }
+          )
+        }
+        className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-input transition-colors data-[state=checked]:bg-primary"
+      >
+        <Switch.Thumb className="block size-4 translate-x-0.5 rounded-full bg-background shadow transition-transform data-[state=checked]:translate-x-[18px]" />
+      </Switch.Root>
     </div>
   );
 }

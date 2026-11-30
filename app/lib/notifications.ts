@@ -33,6 +33,37 @@ export const PREFERENCE_DEFAULTS: Record<PreferenceCategory, boolean> = {
   [PreferenceCategory.DiscussionReply]: true,
 };
 
+/** How each category reads on its switch in Settings. */
+export const PREFERENCE_LABELS: Record<
+  PreferenceCategory,
+  { label: string; description: string }
+> = {
+  [PreferenceCategory.RefundRequestDecisions]: {
+    label: "Refund Request decisions",
+    description: "When a Refund Request you raised is approved or declined.",
+  },
+  [PreferenceCategory.OpenRefundRequest]: {
+    label: "Open Refund Requests",
+    description: "When a buyer raises a Refund Request for you to decide.",
+  },
+  [PreferenceCategory.ClaimedSeat]: {
+    label: "Claimed Seats",
+    description: "When a Student claims a Seat on one of your Team Licences.",
+  },
+  [PreferenceCategory.Enrollment]: {
+    label: "Enrollments",
+    description: "When a Student enrolls on one of your courses.",
+  },
+  [PreferenceCategory.DiscussionQuestion]: {
+    label: "Discussion Questions",
+    description: "When someone asks a question on one of your lessons.",
+  },
+  [PreferenceCategory.DiscussionReply]: {
+    label: "Discussion Replies",
+    description: "When someone replies to a question you're part of.",
+  },
+};
+
 /**
  * A Notification type is the key of the Knock workflow that sends it. Its
  * category is set in that workflow's workflow.json.
