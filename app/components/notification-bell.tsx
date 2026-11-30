@@ -1,0 +1,266 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router";
+import { Popover } from "radix-ui";
+import { Bell } from "lucide-react";
+import { toast } from "sonner";
+import Knock, {
+  type Feed,
+  type FeedEventPayload,
+  type FeedItem,
+  type FeedMetadata,
+} from "@knocklabs/client";
+import { cn } from "~/lib/utils";
+import type { FeedAccess } from "~/lib/notifier.server";
+
+// ─── The Notification Feed bell ───
+// Reads the current user's Notification Feed straight from Knock with the
+// signed user token the app layout issued, and keeps Knock's live connection
+// open so new Notifications arrive without a reload. When the DevUI switches
+// user, the feed and connection are torn down and started again as them.
+
+type FeedState = { items: FeedItem[]; metadata: FeedMetadata };
+
+const EMPTY: FeedState = {
+  items: [],
+  metadata: { total_count: 0, unread_count: 0, unseen_count: 0 },
+};
+
+type ItemData = { url?: unknown; quote?: unknown };
+
+function itemUrl(item: FeedItem): string | null {
+  const data: ItemData | null = item.data;
+  return typeof data?.url === "string" ? data.url : null;
+}
+
+function itemQuote(item: FeedItem): string | null {
+  const data: ItemData | null = item.data;
+  return typeof data?.quote === "string" && data.quote.length > 0
+    ? data.quote
+    : null;
+}
+
+/**
+ * The message as Knock rendered it: HTML from the workflow's markdown body.
+ * (A block's `content` is the template before Liquid ran, so it's no use.)
+ */
+function itemMessage(item: FeedItem): string {
+  for (const block of item.blocks) {
+    if (block.type === "markdown" && block.name === "body")
+      return block.rendered;
+  }
+  return "";
+}
+
+export function timeAgo(iso: string, now = Date.now()): string {
+  const seconds = Math.max(
+    1,
+    Math.round((now - new Date(iso).getTime()) / 1000)
+  );
+  if (seconds < 60) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+/**
+ * Knock does not escape trigger data when it renders a template, so its HTML
+ * is never injected. It is parsed in an inert document and rebuilt as text,
+ * keeping only bold and italic.
+ */
+function toReact(nodes: NodeListOf<ChildNode>): ReactNode[] {
+  return Array.from(nodes).map((node, index) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+    if (!(node instanceof Element)) return null;
+
+    const children = toReact(node.childNodes);
+    const tag = node.tagName.toLowerCase();
+    if (tag === "strong" || tag === "b") {
+      return (
+        <strong key={index} className="font-semibold">
+          {children}
+        </strong>
+      );
+    }
+    if (tag === "em" || tag === "i") return <em key={index}>{children}</em>;
+    return <Fragment key={index}>{children}</Fragment>;
+  });
+}
+
+function Message({ html }: { html: string }) {
+  if (typeof DOMParser === "undefined") return null;
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  return <>{toReact(body.childNodes)}</>;
+}
+
+function useNotificationFeed(access: FeedAccess | null) {
+  const [state, setState] = useState<FeedState>(EMPTY);
+  const [feed, setFeed] = useState<Feed | null>(null);
+  const navigate = useNavigate();
+  // The layout signs a fresh token on every navigation. Keep the newest one
+  // for when the current one is about to expire, without reconnecting.
+  const tokenRef = useRef(access?.userToken);
+  tokenRef.current = access?.userToken;
+
+  const userId = access?.userId;
+  const publicApiKey = access?.publicApiKey;
+  const feedChannelId = access?.feedChannelId;
+  const firstToken = access?.userToken;
+
+  useEffect(() => {
+    if (!userId || !publicApiKey || !feedChannelId || !firstToken) return;
+
+    const knock = new Knock(publicApiKey);
+    knock.authenticate(userId, firstToken, {
+      // Cadence tells Knock who the user is when it signs the token.
+      identificationStrategy: "skip",
+      onUserTokenExpiring: async () => tokenRef.current,
+    });
+
+    const feed = knock.feeds.initialize(feedChannelId, {
+      archived: "exclude",
+      page_size: 20,
+    });
+    setFeed(feed);
+
+    const unsubscribe = feed.store.subscribe((next) =>
+      setState({ items: next.items, metadata: next.metadata })
+    );
+
+    feed.on("items.received.realtime", ({ items }: FeedEventPayload) => {
+      for (const item of items) {
+        const url = itemUrl(item);
+        toast(<Message html={itemMessage(item)} />, {
+          description: itemQuote(item) ?? undefined,
+          action: url
+            ? {
+                label: "Open",
+                onClick: () => {
+                  void feed.markAsRead(item);
+                  navigate(url);
+                },
+              }
+            : undefined,
+        });
+      }
+    });
+
+    feed.listenForUpdates();
+    void feed.fetch();
+
+    return () => {
+      unsubscribe();
+      feed.dispose();
+      knock.teardown();
+      setFeed(null);
+      setState(EMPTY);
+    };
+    // A new user means a new feed. A new token for the same user does not.
+  }, [userId, publicApiKey, feedChannelId]);
+
+  return { ...state, feed };
+}
+
+export function NotificationBell({ access }: { access: FeedAccess | null }) {
+  const { items, metadata, feed } = useNotificationFeed(access);
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+
+  if (!access) return null;
+
+  function onOpenChange(next: boolean) {
+    setOpen(next);
+    if (next && feed && metadata.unseen_count > 0) void feed.markAllAsSeen();
+  }
+
+  function openItem(item: FeedItem) {
+    setOpen(false);
+    if (feed && !item.read_at) void feed.markAsRead(item);
+    const url = itemUrl(item);
+    if (url) navigate(url);
+  }
+
+  const unseen = metadata.unseen_count;
+
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger
+        aria-label={
+          unseen > 0 ? `Notifications, ${unseen} new` : "Notifications"
+        }
+        className="relative ml-auto rounded-md p-1.5 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+      >
+        <Bell className="size-4" />
+        {unseen > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white">
+            {unseen > 9 ? "9+" : unseen}
+          </span>
+        )}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="right"
+          align="start"
+          sideOffset={12}
+          className="z-50 w-96 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-xl"
+        >
+          <div className="flex items-center justify-between border-b px-4 py-3">
+            <span className="text-sm font-semibold">Notifications</span>
+            <button
+              type="button"
+              className="text-xs text-primary hover:underline disabled:opacity-40 disabled:hover:no-underline"
+              disabled={!feed || metadata.unread_count === 0}
+              onClick={() => feed && void feed.markAllAsRead()}
+            >
+              Mark all as read
+            </button>
+          </div>
+          <ul className="max-h-[70vh] divide-y overflow-y-auto">
+            {items.length === 0 && (
+              <li className="px-4 py-8 text-center text-sm text-muted-foreground">
+                You're all caught up
+              </li>
+            )}
+            {items.map((item) => {
+              const quote = itemQuote(item);
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className={cn(
+                      "flex w-full gap-3 px-4 py-3 text-left text-sm hover:bg-accent",
+                      !item.read_at && "bg-primary/5"
+                    )}
+                    onClick={() => openItem(item)}
+                  >
+                    <span
+                      aria-label={item.read_at ? undefined : "Unread"}
+                      className={cn(
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        item.read_at ? "bg-transparent" : "bg-primary"
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block leading-snug">
+                        <Message html={itemMessage(item)} />
+                      </span>
+                      {quote && (
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                          “{quote}”
+                        </span>
+                      )}
+                      <span className="mt-1 block text-xs text-muted-foreground">
+                        {timeAgo(item.inserted_at)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

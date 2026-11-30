@@ -1,4 +1,13 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { alias } from "drizzle-orm/sqlite-core";
 import * as schema from "~/db/schema";
@@ -17,6 +26,8 @@ import {
   RefundStatus,
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
+import { NotificationType } from "~/lib/notifications";
+import type { Notifier } from "~/lib/notifier.server";
 import {
   REFUND_COMPLETION_LIMIT,
   REFUND_WATCH_LIMIT_SECONDS,
@@ -215,8 +226,7 @@ function getRefundFigures(db: Queryable, purchase: Purchase): RefundFigures {
 /** What the buyer is told when they can't raise a Refund Request. */
 const RULE_BREAK_ERRORS: Record<RuleBreak, string> = {
   window_closed: `The ${REFUND_WINDOW_DAYS}-day window has closed.`,
-  watched_too_much:
-    "You have watched too much of this course to get a refund.",
+  watched_too_much: "You have watched too much of this course to get a refund.",
   completed_too_much:
     "You have completed too much of this course to request a refund.",
   seat_claimed: "A Team Licence with a claimed Seat cannot be refunded.",
@@ -259,7 +269,11 @@ function findRuleBreaks(
 
 // ─── Raising a Refund Request ───
 
-export type Failure = { ok: false; status: 400 | 403 | 404 | 409; error: string };
+export type Failure = {
+  ok: false;
+  status: 400 | 403 | 404 | 409;
+  error: string;
+};
 
 type RefundCheck = { ok: true; purchase: Purchase } | Failure;
 
@@ -500,7 +514,8 @@ export function listRefundRequestsForReview(
       // A Claimed Seat belongs to another student, so the only way out of
       // that request is a decline. See docs/adr/0003.
       canApprove:
-        row.status === RefundStatus.Open && !ruleBreaks.includes("seat_claimed"),
+        row.status === RefundStatus.Open &&
+        !ruleBreaks.includes("seat_claimed"),
     };
   });
 }
@@ -570,6 +585,8 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 export type DecisionResult = { ok: true; email: Email } | Failure;
 
+type DecidedResult = { ok: true; purchase: Purchase; email: Email } | Failure;
+
 function findOpenRefundRequest(
   tx: Queryable,
   refundRequestId: number
@@ -611,14 +628,15 @@ function findOpenRefundRequest(
  * - A Team Licence: its Unclaimed Seats can never be claimed. Refused if any
  *   Seat has been claimed (docs/adr/0003).
  */
-export function approveRefundRequest(
+export async function approveRefundRequest(
   db: Db,
+  notifier: Notifier,
   refundRequestId: number,
   platformAdminId: number,
   note: string | null,
   now: Date
-): DecisionResult {
-  return db.transaction((tx): DecisionResult => {
+): Promise<DecisionResult> {
+  const result = db.transaction((tx): DecidedResult => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -679,9 +697,20 @@ export function approveRefundRequest(
 
     return {
       ok: true,
+      purchase,
       email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
     };
   });
+
+  return notifyBuyer(
+    db,
+    notifier,
+    result,
+    refundRequestId,
+    platformAdminId,
+    RefundStatus.Approved,
+    note
+  );
 }
 
 /**
@@ -689,13 +718,14 @@ export function approveRefundRequest(
  * the buyer may raise a new Refund Request. The note is required: it is how
  * the buyer learns whether another request is worth raising.
  */
-export function declineRefundRequest(
+export async function declineRefundRequest(
   db: Db,
+  notifier: Notifier,
   refundRequestId: number,
   platformAdminId: number,
   note: string,
   now: Date
-): DecisionResult {
+): Promise<DecisionResult> {
   const trimmedNote = note.trim();
 
   if (trimmedNote.length === 0) {
@@ -706,7 +736,7 @@ export function declineRefundRequest(
     };
   }
 
-  return db.transaction((tx): DecisionResult => {
+  const result = db.transaction((tx): DecidedResult => {
     const found = findOpenRefundRequest(tx, refundRequestId);
     if (!found.ok) return found;
 
@@ -722,6 +752,7 @@ export function declineRefundRequest(
 
     return {
       ok: true,
+      purchase: found.purchase,
       email: buildDecisionEmail(
         tx,
         found.purchase,
@@ -730,6 +761,74 @@ export function declineRefundRequest(
       ),
     };
   });
+
+  return notifyBuyer(
+    db,
+    notifier,
+    result,
+    refundRequestId,
+    platformAdminId,
+    RefundStatus.Declined,
+    trimmedNote
+  );
+}
+
+/**
+ * Tells the buyer in their Notification Feed that their Refund Request was
+ * decided. Runs after the decision is saved; a Knock failure is logged by the
+ * Notifier and the decision stands.
+ */
+async function notifyBuyer(
+  db: Db,
+  notifier: Notifier,
+  result: DecidedResult,
+  refundRequestId: number,
+  platformAdminId: number,
+  decision: RefundStatus.Approved | RefundStatus.Declined,
+  note: string | null
+): Promise<DecisionResult> {
+  if (!result.ok) return result;
+
+  const { purchase, email } = result;
+  const buyer = db
+    .select()
+    .from(users)
+    .where(eq(users.id, purchase.userId))
+    .get();
+  const platformAdmin = db
+    .select()
+    .from(users)
+    .where(eq(users.id, platformAdminId))
+    .get();
+  const course = db
+    .select()
+    .from(courses)
+    .where(eq(courses.id, purchase.courseId))
+    .get();
+
+  if (buyer && platformAdmin && course) {
+    await notifier.send({
+      type:
+        decision === RefundStatus.Approved
+          ? NotificationType.RefundRequestApproved
+          : NotificationType.RefundRequestDeclined,
+      recipients: [buyer],
+      actor: platformAdmin,
+      idempotencyKey: `refund-request-${refundRequestId}-${decision}`,
+      data: {
+        url: "/settings#refund-requests",
+        quote: note,
+        course_title: course.title,
+        amount: formatPrice(purchase.amountPaid),
+        purchase_kind:
+          kindOf(getSeats(db, purchase.id)) === "team_licence"
+            ? "Team Licence"
+            : "Individual Purchase",
+      },
+    });
+  }
+
+  return { ok: true, email };
 }
 
 /** The email the buyer gets once their Refund Request is decided. */
