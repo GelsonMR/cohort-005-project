@@ -2,6 +2,7 @@ import type { Db } from "~/db/types";
 import { comments, courses, lessons, modules, users } from "~/db/schema";
 import { eq } from "drizzle-orm";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
+import { commentPlainText } from "~/lib/comment-plain-text";
 import type { Notifier } from "~/lib/notifier.server";
 import { NotificationType } from "~/lib/notifications";
 
@@ -132,9 +133,9 @@ async function notifyOfComment(db: Db, notifier: Notifier, comment: Comment) {
 
 const SNIPPET_LENGTH = 140;
 
-/** The comment as one line short enough for the bell. */
+/** The comment as one line of plain text, short enough for the bell. */
 function snippet(body: string) {
-  const line = body.replace(/\s+/g, " ").trim();
+  const line = commentPlainText(body);
   if (line.length <= SNIPPET_LENGTH) return line;
   return `${line.slice(0, SNIPPET_LENGTH - 1).trimEnd()}…`;
 }

@@ -342,6 +342,33 @@ describe("a Discussion Notification's snippet and delivery", () => {
     expect(String(quote).length).toBeLessThanOrEqual(140);
   });
 
+  it.each([
+    ["bold and italic", "This is **bold** and _italic_.", "This is bold and italic."],
+    ["a link", "See [the docs](https://example.com) first.", "See the docs first."],
+    ["inline code", "Why does `a < b` fail?", "Why does a < b fail?"],
+    ["a heading and a list", "# Help\n\n- one\n- two", "Help one two"],
+    ["a quote and a code block", "> quoted\n\n```js\nconst x = 1;\n```", "quoted const x = 1;"],
+    ["escaped marks", "Not \\*bold\\*", "Not *bold*"],
+    // Comments show raw HTML as literal text, so the snippet does too.
+    ["HTML tags", "Say <b>hi</b>", "Say <b>hi</b>"],
+  ])("quotes a comment with %s as plain text", async (_, body, expected) => {
+    await ask(base.user.id, lessonId, body);
+
+    expect(knock.triggers[0]?.data.quote).toBe(expected);
+  });
+
+  it("cuts the plain text, not the Markdown, at 140 characters", async () => {
+    const body = `**${"word ".repeat(40).trim()}**`;
+
+    await ask(base.user.id, lessonId, body);
+
+    const quote = String(knock.triggers[0]?.data.quote);
+    expect(quote).not.toContain("*");
+    expect(quote).toMatch(/^word word/);
+    expect(quote).toMatch(/…$/);
+    expect(quote.length).toBe(140);
+  });
+
   it("keeps the comment saved and logs it when Knock fails", async () => {
     const logged: string[] = [];
     const failing = createNotifier(recordingKnock({ fail: true }), {
