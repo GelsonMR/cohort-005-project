@@ -38,9 +38,10 @@ function buySeats() {
   return buyTeamLicence(db, base.user.id, base.course.id, 15800, "US", 2);
 }
 
-function raise(purchaseId: number) {
-  const result = raiseRefundRequest(
+async function raise(purchaseId: number) {
+  const result = await raiseRefundRequest(
     db,
+    notifier,
     purchaseId,
     base.user.id,
     "We changed plans.",
@@ -96,7 +97,7 @@ describe("which switches a person gets", () => {
 
   it("doesn't add Claimed Seat when the only Team Licence was refunded", async () => {
     const { purchase } = buySeats();
-    const id = raise(purchase.id);
+    const id = await raise(purchase.id);
     await approveRefundRequest(db, notifier, id, platformAdmin.id, null, new Date());
 
     expect(await categoriesFor(base.user.id)).not.toContain("claimed-seat");
@@ -104,14 +105,14 @@ describe("which switches a person gets", () => {
 
   it("still adds Claimed Seat while the Team Licence has an Open Refund Request", async () => {
     const { purchase } = buySeats();
-    raise(purchase.id);
+    await raise(purchase.id);
 
     expect(await categoriesFor(base.user.id)).toContain("claimed-seat");
   });
 
   it("adds Claimed Seat when one Team Licence was refunded but another wasn't", async () => {
     const { purchase } = buySeats();
-    await approveRefundRequest(db, notifier, raise(purchase.id), platformAdmin.id, null, new Date());
+    await approveRefundRequest(db, notifier, await raise(purchase.id), platformAdmin.id, null, new Date());
     buySeats();
 
     expect(await categoriesFor(base.user.id)).toContain("claimed-seat");

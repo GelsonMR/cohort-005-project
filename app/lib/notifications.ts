@@ -60,7 +60,7 @@ export const PREFERENCE_LABELS: Record<
   },
   [PreferenceCategory.DiscussionReply]: {
     label: "Discussion Replies",
-    description: "When someone replies to a question you're part of.",
+    description: "When someone replies to a question you asked.",
   },
 };
 
