@@ -63,29 +63,45 @@ function ownsUnrefundedTeamLicence(db: Db, userId: number): boolean {
   return licence !== undefined;
 }
 
-/** The kinds of Notification this person can get, in the order they're shown. */
-function categoriesFor(db: Db, person: Person): PreferenceCategory[] {
-  switch (person.role) {
-    case UserRole.Instructor:
-      return [
-        PreferenceCategory.Enrollment,
-        PreferenceCategory.DiscussionQuestion,
-        PreferenceCategory.DiscussionReply,
-      ];
-    case UserRole.Admin:
-      return [
-        PreferenceCategory.OpenRefundRequest,
-        PreferenceCategory.DiscussionReply,
-      ];
-    case UserRole.Student:
-      return [
-        PreferenceCategory.RefundRequestDecisions,
-        ...(ownsUnrefundedTeamLicence(db, person.id)
-          ? [PreferenceCategory.ClaimedSeat]
-          : []),
-        PreferenceCategory.DiscussionReply,
-      ];
+/** The kinds of Notification each role can get (spec #25). */
+const ROLE_CATEGORIES: Record<UserRole, PreferenceCategory[]> = {
+  [UserRole.Student]: [
+    PreferenceCategory.RefundRequestDecisions,
+    PreferenceCategory.DiscussionReply,
+  ],
+  [UserRole.Instructor]: [
+    PreferenceCategory.Enrollment,
+    PreferenceCategory.DiscussionQuestion,
+    PreferenceCategory.DiscussionReply,
+  ],
+  [UserRole.Admin]: [
+    PreferenceCategory.OpenRefundRequest,
+    PreferenceCategory.DiscussionReply,
+  ],
+};
+
+/** Whoever owns a Team Licence that still stands hears about it, whatever their role. */
+const TEAM_LICENCE_CATEGORIES: PreferenceCategory[] = [
+  PreferenceCategory.RefundRequestDecisions,
+  PreferenceCategory.ClaimedSeat,
+];
+
+/**
+ * The kinds of Notification this person can get, in the catalogue's order.
+ * The one rule for this: Settings shows a switch for each, and the Inbox a
+ * filter chip.
+ */
+export function receivableCategories(
+  db: Db,
+  person: Pick<Person, "id" | "role">
+): PreferenceCategory[] {
+  const receivable = new Set(ROLE_CATEGORIES[person.role]);
+  if (ownsUnrefundedTeamLicence(db, person.id)) {
+    for (const category of TEAM_LICENCE_CATEGORIES) receivable.add(category);
   }
+  return Object.values(PreferenceCategory).filter((category) =>
+    receivable.has(category)
+  );
 }
 
 /** One switch per kind of Notification this person can get, and whether it's on. */
@@ -96,7 +112,7 @@ export async function listNotificationSwitches(
 ): Promise<NotificationSwitch[]> {
   const person = findPerson(db, userId);
   const preferences = await notifier.getPreferences(person);
-  return categoriesFor(db, person).map((category) => ({
+  return receivableCategories(db, person).map((category) => ({
     category,
     enabled: preferences[category],
   }));
@@ -113,7 +129,7 @@ export async function setNotificationPreference(
   enabled: boolean
 ): Promise<SetPreferenceResult> {
   const person = findPerson(db, userId);
-  if (!categoriesFor(db, person).includes(category)) {
+  if (!receivableCategories(db, person).includes(category)) {
     return { ok: false, error: "You don't get that kind of Notification." };
   }
   const saved = await notifier.setPreference(person, category, enabled);

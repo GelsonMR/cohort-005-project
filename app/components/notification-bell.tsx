@@ -18,21 +18,27 @@ import type { FeedAccess } from "~/lib/notifier.server";
 // open so new Notifications arrive without a reload. When the DevUI switches
 // user, the feed and connection are torn down and started again as them.
 
-type FeedState = { items: FeedItem[]; metadata: FeedMetadata };
+type FeedState = {
+  items: FeedItem[];
+  metadata: FeedMetadata;
+  /** Knock's cursor for the next page, or null on the last one. */
+  after: string | null;
+};
 
 const EMPTY: FeedState = {
   items: [],
   metadata: { total_count: 0, unread_count: 0, unseen_count: 0 },
+  after: null,
 };
 
 type ItemData = { url?: unknown; quote?: unknown };
 
-function itemUrl(item: FeedItem): string | null {
+export function itemUrl(item: FeedItem): string | null {
   const data: ItemData | null = item.data;
   return typeof data?.url === "string" ? data.url : null;
 }
 
-function itemQuote(item: FeedItem): string | null {
+export function itemQuote(item: FeedItem): string | null {
   const data: ItemData | null = item.data;
   return typeof data?.quote === "string" && data.quote.length > 0
     ? data.quote
@@ -43,7 +49,7 @@ function itemQuote(item: FeedItem): string | null {
  * The message as Knock rendered it: HTML from the workflow's markdown body.
  * (A block's `content` is the template before Liquid ran, so it's no use.)
  */
-function itemMessage(item: FeedItem): string {
+export function itemMessage(item: FeedItem): string {
   for (const block of item.blocks) {
     if (block.type === "markdown" && block.name === "body")
       return block.rendered;
@@ -88,13 +94,20 @@ function toReact(nodes: NodeListOf<ChildNode>): ReactNode[] {
   });
 }
 
-function Message({ html }: { html: string }) {
+export function Message({ html }: { html: string }) {
   if (typeof DOMParser === "undefined") return null;
   const body = new DOMParser().parseFromString(html, "text/html").body;
   return <>{toReact(body.childNodes)}</>;
 }
 
-function useNotificationFeed(access: FeedAccess | null) {
+/**
+ * The current user's Notification Feed, live. Only one feed on a page should
+ * show toasts for new arrivals: the bell's.
+ */
+export function useNotificationFeed(
+  access: FeedAccess | null,
+  { pageSize = 20, toasts = true }: { pageSize?: number; toasts?: boolean } = {}
+) {
   const [state, setState] = useState<FeedState>(EMPTY);
   const [feed, setFeed] = useState<Feed | null>(null);
   const navigate = useNavigate();
@@ -120,15 +133,20 @@ function useNotificationFeed(access: FeedAccess | null) {
 
     const feed = knock.feeds.initialize(feedChannelId, {
       archived: "exclude",
-      page_size: 20,
+      page_size: pageSize,
     });
     setFeed(feed);
 
     const unsubscribe = feed.store.subscribe((next) =>
-      setState({ items: next.items, metadata: next.metadata })
+      setState({
+        items: next.items,
+        metadata: next.metadata,
+        after: next.pageInfo.after,
+      })
     );
 
     feed.on("items.received.realtime", ({ items }: FeedEventPayload) => {
+      if (!toasts) return;
       for (const item of items) {
         const url = itemUrl(item);
         toast(<Message html={itemMessage(item)} />, {
@@ -157,12 +175,19 @@ function useNotificationFeed(access: FeedAccess | null) {
       setState(EMPTY);
     };
     // A new user means a new feed. A new token for the same user does not.
-  }, [userId, publicApiKey, feedChannelId]);
+  }, [userId, publicApiKey, feedChannelId, pageSize, toasts]);
 
   return { ...state, feed };
 }
 
-export function NotificationBell({ access }: { access: FeedAccess | null }) {
+export function NotificationBell({
+  access,
+  canOpenInbox = false,
+}: {
+  access: FeedAccess | null;
+  /** Instructors, Platform Admins and Team Admins get "Open inbox". */
+  canOpenInbox?: boolean;
+}) {
   const { items, metadata, feed } = useNotificationFeed(access);
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -171,7 +196,10 @@ export function NotificationBell({ access }: { access: FeedAccess | null }) {
 
   function onOpenChange(next: boolean) {
     setOpen(next);
-    if (next && feed && metadata.unseen_count > 0) void feed.markAllAsSeen();
+    if (!next || !feed) return;
+    // The Inbox may have changed read state since the bell last fetched.
+    void feed.fetch();
+    if (metadata.unseen_count > 0) void feed.markAllAsSeen();
   }
 
   function openItem(item: FeedItem) {
@@ -259,15 +287,22 @@ export function NotificationBell({ access }: { access: FeedAccess | null }) {
               );
             })}
           </ul>
-          <div className="border-t px-4 py-2.5">
+          {canOpenInbox && (
             <Link
-              to="/settings#notifications"
-              className="text-xs text-primary hover:underline"
+              to="/inbox"
               onClick={() => setOpen(false)}
+              className="block border-t px-4 py-2.5 text-center text-sm font-medium text-primary hover:bg-accent"
             >
-              Notification settings
+              Open inbox
             </Link>
-          </div>
+          )}
+          <Link
+            to="/settings#notifications"
+            onClick={() => setOpen(false)}
+            className="block border-t px-4 py-2.5 text-center text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            Notification settings
+          </Link>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

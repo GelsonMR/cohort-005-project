@@ -117,6 +117,18 @@ describe("which switches a person gets", () => {
 
     expect(await categoriesFor(base.user.id)).toContain("claimed-seat");
   });
+
+  it("adds Refund Request decisions and Claimed Seat for an Instructor who owns a Team Licence", async () => {
+    buyTeamLicence(db, base.instructor.id, base.course.id, 15800, "US", 2);
+
+    expect(await categoriesFor(base.instructor.id)).toEqual([
+      "refund-request-decisions",
+      "claimed-seat",
+      "enrollment",
+      "discussion-question",
+      "discussion-reply",
+    ]);
+  });
 });
 
 describe("whether each switch is on", () => {
