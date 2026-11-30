@@ -24,6 +24,7 @@ import {
   videoWatchEvents,
   LessonProgressStatus,
   RefundStatus,
+  UserRole,
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import { NotificationType } from "~/lib/notifications";
@@ -98,6 +99,11 @@ export type PurchaseKind = "individual_purchase" | "team_licence";
 
 function kindOf(seats: Seat[]): PurchaseKind {
   return seats.length > 0 ? "team_licence" : "individual_purchase";
+}
+
+/** How a Notification names the kind of Purchase. */
+function purchaseKindLabel(kind: PurchaseKind) {
+  return kind === "team_licence" ? "Team Licence" : "Individual Purchase";
 }
 
 function getRefundRequestWithStatus(
@@ -368,13 +374,19 @@ export type RaiseResult =
   | { ok: true; refundRequestId: number; kind: PurchaseKind; email: Email }
   | Failure;
 
-export function raiseRefundRequest(
+/**
+ * Raises a Refund Request, then tells every Platform Admin in their
+ * Notification Feed. A Knock failure is logged by the Notifier and the
+ * Refund Request stands.
+ */
+export async function raiseRefundRequest(
   db: Db,
+  notifier: Notifier,
   purchaseId: number,
   buyerId: number,
   reason: string,
   now: Date
-): RaiseResult {
+): Promise<RaiseResult> {
   const check = checkRefundRequest(db, purchaseId, buyerId, now);
   if (!check.ok) return check;
 
@@ -401,10 +413,35 @@ export function raiseRefundRequest(
     .returning()
     .get();
 
+  const kind = kindOf(getSeats(db, purchase.id));
+
+  // Platform Admins are looked up now rather than kept in a list, so one who
+  // joined a minute ago hears about it too. Deciding the request later leaves
+  // these Notifications alone.
+  await notifier.send({
+    type: NotificationType.RefundRequestOpened,
+    recipients: db
+      .select()
+      .from(users)
+      .where(eq(users.role, UserRole.Admin))
+      .orderBy(asc(users.id))
+      .all(),
+    actor: buyer,
+    idempotencyKey: `refund-request-${refundRequest.id}-opened`,
+    data: {
+      url: "/admin/refunds",
+      quote: reason,
+      buyer_name: buyer.name,
+      course_title: course.title,
+      amount: formatPrice(purchase.amountPaid),
+      purchase_kind: purchaseKindLabel(kind),
+    },
+  });
+
   return {
     ok: true,
     refundRequestId: refundRequest.id,
-    kind: kindOf(getSeats(db, purchase.id)),
+    kind,
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
@@ -820,10 +857,7 @@ async function notifyBuyer(
         quote: note,
         course_title: course.title,
         amount: formatPrice(purchase.amountPaid),
-        purchase_kind:
-          kindOf(getSeats(db, purchase.id)) === "team_licence"
-            ? "Team Licence"
-            : "Individual Purchase",
+        purchase_kind: purchaseKindLabel(kindOf(getSeats(db, purchase.id))),
       },
     });
   }

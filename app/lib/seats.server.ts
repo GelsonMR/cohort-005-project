@@ -1,7 +1,9 @@
-import { eq } from "drizzle-orm";
-import { coupons, courses, enrollments, purchases } from "~/db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
 import { getSeatAvailability, type Db } from "~/lib/refunds.server";
 import { isEnrolled } from "~/lib/purchases.server";
+import { NotificationType } from "~/lib/notifications";
+import type { Notifier } from "~/lib/notifier.server";
 
 // ─── Seats ───
 // A Student claiming a Seat on a Team Licence to get an Enrollment, and every
@@ -117,14 +119,19 @@ export type ClaimSeatResult =
   | { ok: true; seat: Seat; course: Course; enrollment: Enrollment }
   | { ok: false; error: string };
 
-/** Claims a Seat for a Student and enrolls them in its course. */
-export function claimSeat(
+/**
+ * Claims a Seat for a Student and enrolls them in its course, then tells the
+ * people who need to know. A Knock failure is logged by the Notifier and the
+ * claim stands.
+ */
+export async function claimSeat(
   db: Db,
+  notifier: Notifier,
   code: string,
   userId: number,
   userCountry: string
-): ClaimSeatResult {
-  return db.transaction((tx): ClaimSeatResult => {
+): Promise<ClaimSeatResult> {
+  const result = db.transaction((tx): ClaimSeatResult => {
     const found = check(tx, code, userId, userCountry);
     if (!found) return { ok: false, error: "Coupon not found" };
     if (found.blocker) {
@@ -143,5 +150,64 @@ export function claimSeat(
       .returning()
       .get();
     return { ok: true, seat, course: found.course, enrollment };
+  });
+
+  if (result.ok) await notifyClaim(db, notifier, result);
+  return result;
+}
+
+type ClaimedSeat = Extract<ClaimSeatResult, { ok: true }>;
+type User = typeof users.$inferSelect;
+
+/** Every Notification a Seat claim sends. Runs after the claim is saved. */
+async function notifyClaim(db: Db, notifier: Notifier, claim: ClaimedSeat) {
+  const student = db
+    .select()
+    .from(users)
+    .where(eq(users.id, claim.enrollment.userId))
+    .get();
+  if (!student) return;
+
+  await notifyTeamAdmin(db, notifier, claim, student);
+}
+
+/** Tells the Team Licence's buyer who claimed a Seat and how many are left. */
+async function notifyTeamAdmin(
+  db: Db,
+  notifier: Notifier,
+  { seat, course }: ClaimedSeat,
+  student: User
+) {
+  const teamAdmin = db
+    .select({ id: users.id, name: users.name, role: users.role })
+    .from(purchases)
+    .innerJoin(users, eq(users.id, purchases.userId))
+    .where(eq(purchases.id, seat.purchaseId))
+    .get();
+  if (!teamAdmin) return;
+
+  const seatsLeft = db
+    .select({ id: coupons.id })
+    .from(coupons)
+    .where(
+      and(
+        eq(coupons.purchaseId, seat.purchaseId),
+        isNull(coupons.redeemedByUserId),
+        isNull(coupons.refundedAt)
+      )
+    )
+    .all().length;
+
+  await notifier.send({
+    type: NotificationType.SeatClaimed,
+    recipients: [teamAdmin],
+    actor: student,
+    idempotencyKey: `seat-${seat.id}-claimed`,
+    data: {
+      url: "/team",
+      student_name: student.name,
+      course_title: course.title,
+      seats_left: seatsLeft,
+    },
   });
 }
