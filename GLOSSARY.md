@@ -124,7 +124,7 @@ _Avoid_: Favourite, star, saved item
 A Student's own writing about a Lesson, private to the Student who wrote it.
 One per Student per Lesson. A Note is not a Comment — a Comment is addressed
 to other people, a Note is addressed to nobody. No Instructor or Platform
-Admin can read it.
+Admin can read it. Saving an empty Note clears it.
 _Avoid_: Annotation, scratchpad, memo
 
 An approved Refund keeps a Student's Bookmarks and Notes, as it keeps their
