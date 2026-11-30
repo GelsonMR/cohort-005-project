@@ -28,6 +28,7 @@ import {
 } from "~/components/ui/select";
 import { AlertTriangle, BookOpen, Users } from "lucide-react";
 import { data, isRouteErrorResponse, Link } from "react-router";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 const adminCourseActionSchema = z.discriminatedUnion("intent", [
   z.object({
@@ -101,9 +102,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const currentUser = getUserById(currentUserId);
 
   if (!currentUser || currentUser.role !== UserRole.Admin) {
-    throw data("Only admins can access this page.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const allCourses = getAllCourses();
@@ -126,7 +125,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   const currentUser = getUserById(currentUserId);
   if (!currentUser || currentUser.role !== UserRole.Admin) {
-    throw data("Only admins can manage courses.", { status: 403 });
+    throw forbidden();
   }
 
   const formData = await request.formData();
@@ -381,8 +380,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       title = "Sign in required";
       message = typeof error.data === "string" ? error.data : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message = typeof error.data === "string" ? error.data : "Only admins can access this page.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

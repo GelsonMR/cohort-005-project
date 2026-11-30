@@ -23,6 +23,7 @@ import {
 } from "~/components/ui/select";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { data, isRouteErrorResponse } from "react-router";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -99,9 +100,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const user = getUserById(currentUserId);
 
   if (!user || user.role !== UserRole.Instructor) {
-    throw data("Only instructors can create courses.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const categories = getAllCategories();
@@ -119,7 +118,7 @@ export async function action({ request }: Route.ActionArgs) {
   const user = getUserById(currentUserId);
 
   if (!user || user.role !== UserRole.Instructor) {
-    throw data("Only instructors can create courses.", { status: 403 });
+    throw forbidden();
   }
 
   const formData = await request.formData();
@@ -334,11 +333,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have permission to access this page.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

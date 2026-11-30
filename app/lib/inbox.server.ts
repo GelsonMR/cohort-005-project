@@ -5,6 +5,7 @@ import { isTeamAdmin } from "~/lib/purchases.server";
 import type { Db } from "~/db/types";
 import { INBOX_FILTERS, type InboxFilter } from "~/lib/notifications";
 import { receivableCategories } from "~/lib/notification-preferences.server";
+import { forbidden } from "~/lib/forbidden";
 
 // ─── Inbox access ───
 // Who may open the Inbox, and which kinds of Notification it offers to filter
@@ -47,10 +48,7 @@ export function requireInbox(
 
   const teamAdmin = isTeamAdmin(db, user.id);
   if (!canUseInbox(user, teamAdmin)) {
-    throw data(
-      "The Inbox is for Instructors, Platform Admins and Team Admins.",
-      { status: 403 }
-    );
+    throw forbidden();
   }
 
   const receivable = new Set(receivableCategories(db, user));

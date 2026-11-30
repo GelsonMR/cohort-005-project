@@ -28,6 +28,7 @@ import {
 import { data, isRouteErrorResponse } from "react-router";
 import { formatDuration } from "~/lib/utils";
 import { z } from "zod";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 const paramsSchema = z.object({
   courseId: z.coerce.number().int(),
@@ -134,9 +135,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     !user ||
     (user.role !== UserRole.Instructor && user.role !== UserRole.Admin)
   ) {
-    throw data("Only instructors and admins can access this page.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const parsed = paramsSchema.safeParse(params);
@@ -152,7 +151,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   if (course.instructorId !== currentUserId && user.role !== UserRole.Admin) {
-    throw data("You can only view your own courses.", { status: 403 });
+    throw forbidden();
   }
 
   const courseWithDetails = getCourseWithDetails(courseId);
@@ -343,11 +342,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "You must be logged in to access this page.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have permission to view this page.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else if (error.status === 404) {
       title = "Not found";
       message =

@@ -9,6 +9,7 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
+import { FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 import "./app.css";
 
 const darkModeScript = `
@@ -87,6 +88,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     if (error.status === 404) {
       title = "Page not found";
       message = "The page you're looking for doesn't exist or may have been moved.";
+    } else if (error.status === 403) {
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : (error.statusText || message);

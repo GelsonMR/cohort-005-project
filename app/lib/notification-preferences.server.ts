@@ -1,4 +1,3 @@
-import { data } from "react-router";
 import { and, eq, exists, notExists } from "drizzle-orm";
 import {
   coupons,
@@ -11,6 +10,7 @@ import {
 import { PreferenceCategory } from "~/lib/notifications";
 import type { Notifier } from "~/lib/notifier.server";
 import type { Db } from "~/db/types";
+import { forbidden } from "~/lib/forbidden";
 
 // ─── Notification Preferences ───
 // Which kinds of Notification a person can mute, and muting them. Knock holds
@@ -148,7 +148,7 @@ export async function setNotificationPreference(
 ): Promise<{ saved: boolean }> {
   const person = findPerson(db, userId);
   if (!receivableCategories(db, person).includes(category)) {
-    throw data("You don't get that kind of Notification.", { status: 403 });
+    throw forbidden();
   }
   const saved = await notifier.setPreference(person, category, enabled);
   return { saved };

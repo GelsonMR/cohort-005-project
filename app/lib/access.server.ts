@@ -11,6 +11,7 @@ import {
 import { getCurrentUserId } from "~/lib/session";
 import { resolveCountry } from "~/lib/country.server";
 import { checkPppAccess } from "~/lib/ppp";
+import { forbidden } from "~/lib/forbidden";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -157,7 +158,7 @@ export async function requireContentAccess(
   }
 
   if (!access.canViewContent) {
-    throw data("You must be enrolled in this course.", { status: 403 });
+    throw forbidden();
   }
 
   return access;
@@ -177,7 +178,7 @@ export async function requireStaff(
   }
 
   if (!access.isStaff) {
-    throw data("Only this course's instructor can do that.", { status: 403 });
+    throw forbidden();
   }
 
   return access;
@@ -195,7 +196,7 @@ export async function requireInstructorOrAdmin(request: Request) {
     !user ||
     (user.role !== UserRole.Instructor && user.role !== UserRole.Admin)
   ) {
-    throw data("Only instructors can access this page.", { status: 403 });
+    throw forbidden();
   }
 
   return { userId, user, isAdmin: user.role === UserRole.Admin };

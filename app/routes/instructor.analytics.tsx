@@ -65,6 +65,7 @@ import {
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "~/components/ui/tabs";
 import { AlertTriangle, Rocket } from "lucide-react";
+import { FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 // ─── Instructor Analytics ───
 // What an instructor earned, and when. Three money figures rather than one:
@@ -1918,11 +1919,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Not allowed";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have access to this page.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

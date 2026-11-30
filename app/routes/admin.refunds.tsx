@@ -23,6 +23,7 @@ import {
 import { RULE_BREAK_LABELS } from "~/lib/refund-rules";
 import { sendEmail } from "~/lib/mailer.server";
 import { getNotifier } from "~/lib/notifier.server";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
@@ -66,9 +67,7 @@ async function requirePlatformAdmin(request: Request) {
   const currentUser = getUserById(currentUserId);
 
   if (!currentUser || currentUser.role !== UserRole.Admin) {
-    throw data("Only Platform Admins can review refund requests.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   return currentUser;
@@ -392,11 +391,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have permission to access this page.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

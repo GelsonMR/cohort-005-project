@@ -86,10 +86,10 @@ describe("who may open the Inbox", () => {
     expect(rejection(() => requireInbox(db, 9999)).status).toBe(401);
   });
 
-  it("turns away a Student who isn't a Team Admin, saying who it's for", () => {
+  it("turns away a Student who isn't a Team Admin, without saying who it's for", () => {
     expect(rejection(() => requireInbox(db, base.user.id))).toEqual({
       status: 403,
-      message: "The Inbox is for Instructors, Platform Admins and Team Admins.",
+      message: "You don't have access to this page.",
     });
   });
 

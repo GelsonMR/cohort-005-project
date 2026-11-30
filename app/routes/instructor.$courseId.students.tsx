@@ -21,6 +21,7 @@ import {
   LessonProgressStatus,
 } from "~/db/schema";
 import { eq, and, or, sql, desc, inArray, max } from "drizzle-orm";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -200,9 +201,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     !user ||
     (user.role !== UserRole.Instructor && user.role !== UserRole.Admin)
   ) {
-    throw data("Only instructors and admins can access this page.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const courseId = parseInt(params.courseId, 10);
@@ -217,9 +216,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   if (course.instructorId !== currentUserId && user.role !== UserRole.Admin) {
-    throw data("You can only view students for your own courses.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   // Get all enrolled students
@@ -520,11 +517,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have permission to view this roster.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

@@ -29,6 +29,7 @@ import {
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 const instructorLessonParamsSchema = z.object({
   courseId: z.coerce.number().int(),
@@ -113,9 +114,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     !user ||
     (user.role !== UserRole.Instructor && user.role !== UserRole.Admin)
   ) {
-    throw data("Only instructors and admins can access this page.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const courseId = parseInt(params.courseId, 10);
@@ -130,7 +129,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   if (course.instructorId !== currentUserId && user.role !== UserRole.Admin) {
-    throw data("You can only edit your own courses.", { status: 403 });
+    throw forbidden();
   }
 
   const lessonId = parseInt(params.lessonId, 10);
@@ -165,9 +164,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     !user ||
     (user.role !== UserRole.Instructor && user.role !== UserRole.Admin)
   ) {
-    throw data("Only instructors and admins can edit lessons.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const { courseId, lessonId } = parseParams(
@@ -181,7 +178,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (course.instructorId !== currentUserId && user.role !== UserRole.Admin) {
-    throw data("You can only edit your own courses.", { status: 403 });
+    throw forbidden();
   }
 
   const lesson = getLessonById(lessonId);
@@ -494,11 +491,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "Access denied";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have permission to edit this lesson.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

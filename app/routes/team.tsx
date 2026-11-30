@@ -25,6 +25,7 @@ import {
   type SeatAvailability,
 } from "~/lib/refunds.server";
 import { formatPrice } from "~/lib/utils";
+import { forbidden, FORBIDDEN_MESSAGE, FORBIDDEN_TITLE } from "~/lib/forbidden";
 
 function getTeamForAdmin(userId: number) {
   const membership = db
@@ -90,9 +91,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const team = getTeamForAdmin(currentUserId);
 
   if (!team) {
-    throw data("You don't have a team. Purchase team seats to create one.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const allCoupons = getCouponsForTeam(team.id);
@@ -459,11 +458,8 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
           ? error.data
           : "Please select a user from the DevUI panel.";
     } else if (error.status === 403) {
-      title = "No team found";
-      message =
-        typeof error.data === "string"
-          ? error.data
-          : "You don't have a team yet.";
+      title = FORBIDDEN_TITLE;
+      message = FORBIDDEN_MESSAGE;
     } else {
       title = `Error ${error.status}`;
       message = typeof error.data === "string" ? error.data : error.statusText;

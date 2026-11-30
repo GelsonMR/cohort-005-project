@@ -52,6 +52,7 @@ import {
 import { parseFormData } from "~/lib/validation";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
 import { StarRating, StarRatingInput } from "~/components/star-rating";
+import { forbidden } from "~/lib/forbidden";
 
 function getCourseBySlug(slug: string) {
   return db.select().from(courses).where(eq(courses.slug, slug)).get();
@@ -463,9 +464,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (!isUserEnrolled(currentUserId, course.id)) {
-    throw data("You must be enrolled in this course to rate it.", {
-      status: 403,
-    });
+    throw forbidden();
   }
 
   const formData = await request.formData();

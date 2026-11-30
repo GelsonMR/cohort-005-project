@@ -370,7 +370,7 @@ describe("flipping a switch", () => {
       )
     ).toEqual({
       status: 403,
-      message: "You don't get that kind of Notification.",
+      message: "You don't have access to this page.",
     });
     expect(knock.preferenceWrites).toEqual([]);
   });
