@@ -190,9 +190,13 @@ export function editComment(
     .get();
 }
 
-/** The author or staff may delete. Deleting twice changes nothing. */
-export function deleteComment(
-  { db }: Pick<DiscussionDeps, "db">,
+/**
+ * The author or staff may delete. Deleting twice changes nothing. Once it is
+ * deleted, its Notifications are archived for every recipient; Notifications
+ * about a deleted question's replies stay.
+ */
+export async function deleteComment(
+  { db, notifier }: DiscussionDeps,
   input: {
     commentId: number;
     lessonId: number;
@@ -208,10 +212,13 @@ export function deleteComment(
     return existing;
   }
 
-  return db
+  const deleted = db
     .update(comments)
     .set({ deletedAt: new Date().toISOString() })
     .where(eq(comments.id, input.commentId))
     .returning()
     .get();
+
+  await notifier.archiveCommentNotifications(deleted.id);
+  return deleted;
 }

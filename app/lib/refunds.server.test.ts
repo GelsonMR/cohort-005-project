@@ -712,6 +712,32 @@ describe("notifying the buyer of a decision", () => {
     expect(second).toEqual(first);
   });
 
+  it("leaves the Platform Admins' Open Refund Request Notifications in place when a request is decided", async () => {
+    const purchase = buyForSelf(base.user.id);
+    const approvedId = await raise(purchase.id, base.user.id);
+    const priya = addLearner("Priya");
+    const declinedId = await raise(buyForSelf(priya.id).id, priya.id);
+
+    await approveRefundRequest(
+      db,
+      notifier,
+      approvedId,
+      platformAdmin.id,
+      null,
+      NOW
+    );
+    await declineRefundRequest(
+      db,
+      notifier,
+      declinedId,
+      platformAdmin.id,
+      "Late.",
+      NOW
+    );
+
+    expect(knock.archived).toEqual([]);
+  });
+
   it("doesn't tell a Platform Admin about deciding their own Refund Request", async () => {
     const purchase = buyForSelf(platformAdmin.id);
     const id = await raise(purchase.id, platformAdmin.id);

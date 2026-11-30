@@ -168,10 +168,12 @@ describe("editComment", () => {
 
   it("refuses to edit a deleted comment", async () => {
     const question = await ask(base.user.id, lessonId);
-    deleteComment(
-      { db },
-      { commentId: question.id, lessonId, userId: base.user.id, isStaff: false }
-    );
+    await deleteComment(deps, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      isStaff: false,
+    });
 
     expect(() =>
       editComment(
@@ -197,10 +199,12 @@ describe("deleteComment", () => {
   it("lets the author delete their comment", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const deleted = deleteComment(
-      { db },
-      { commentId: question.id, lessonId, userId: base.user.id, isStaff: false }
-    );
+    const deleted = await deleteComment(deps, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      isStaff: false,
+    });
 
     expect(deleted.deletedAt).not.toBeNull();
   });
@@ -208,15 +212,12 @@ describe("deleteComment", () => {
   it("lets staff delete someone else's comment", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const deleted = deleteComment(
-      { db },
-      {
-        commentId: question.id,
-        lessonId,
-        userId: base.instructor.id,
-        isStaff: true,
-      }
-    );
+    const deleted = await deleteComment(deps, {
+      commentId: question.id,
+      lessonId,
+      userId: base.instructor.id,
+      isStaff: true,
+    });
 
     expect(deleted.deletedAt).not.toBeNull();
   });
@@ -224,17 +225,14 @@ describe("deleteComment", () => {
   it("refuses another student", async () => {
     const question = await ask(base.instructor.id, lessonId);
 
-    expect(() =>
-      deleteComment(
-        { db },
-        {
-          commentId: question.id,
-          lessonId,
-          userId: base.user.id,
-          isStaff: false,
-        }
-      )
-    ).toThrow("You can only delete your own comments");
+    await expect(
+      deleteComment(deps, {
+        commentId: question.id,
+        lessonId,
+        userId: base.user.id,
+        isStaff: false,
+      })
+    ).rejects.toThrow("You can only delete your own comments");
   });
 
   it("does nothing when the comment is already deleted", async () => {
@@ -245,9 +243,9 @@ describe("deleteComment", () => {
       userId: base.user.id,
       isStaff: false,
     };
-    const first = deleteComment({ db }, input);
+    const first = await deleteComment(deps, input);
 
-    const second = deleteComment({ db }, input);
+    const second = await deleteComment(deps, input);
 
     expect(second.deletedAt).toBe(first.deletedAt);
   });
@@ -255,17 +253,14 @@ describe("deleteComment", () => {
   it("treats a comment on another lesson as not found", async () => {
     const question = await ask(base.user.id, addLesson(2));
 
-    expect(() =>
-      deleteComment(
-        { db },
-        {
-          commentId: question.id,
-          lessonId,
-          userId: base.user.id,
-          isStaff: true,
-        }
-      )
-    ).toThrow(CommentNotFoundError);
+    await expect(
+      deleteComment(deps, {
+        commentId: question.id,
+        lessonId,
+        userId: base.user.id,
+        isStaff: true,
+      })
+    ).rejects.toThrow(CommentNotFoundError);
   });
 });
 
@@ -443,3 +438,78 @@ function addUser(name: string, role: schema.UserRole) {
     .returning()
     .get();
 }
+
+describe("archiving a deleted comment's Notifications", () => {
+  it("archives only a deleted Discussion Question's Notifications, leaving its replies' alone", async () => {
+    const question = await ask(base.user.id, lessonId);
+    await postComment(deps, {
+      userId: base.instructor.id,
+      lessonId,
+      parentId: question.id,
+      body: "Functions remember their scope.",
+    });
+
+    await deleteComment(deps, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      isStaff: false,
+    });
+
+    expect(knock.archived).toEqual([{ comment_id: question.id }]);
+  });
+
+  it("archives a deleted Discussion Reply's Notifications", async () => {
+    const question = await ask(base.user.id, lessonId);
+    const reply = await postComment(deps, {
+      userId: base.instructor.id,
+      lessonId,
+      parentId: question.id,
+      body: "Functions remember their scope.",
+    });
+
+    await deleteComment(deps, {
+      commentId: reply.id,
+      lessonId,
+      userId: base.instructor.id,
+      isStaff: true,
+    });
+
+    expect(knock.archived).toEqual([{ comment_id: reply.id }]);
+  });
+
+  it("archives nothing when a comment is edited", async () => {
+    const question = await ask(base.user.id, lessonId);
+
+    editComment(
+      { db },
+      { commentId: question.id, lessonId, userId: base.user.id, body: "New" }
+    );
+
+    expect(knock.archived).toEqual([]);
+  });
+
+  it("still deletes the comment and logs it when Knock fails to archive", async () => {
+    const question = await ask(base.user.id, lessonId);
+    const logged: string[] = [];
+    const failing = {
+      db,
+      notifier: createNotifier(recordingKnock({ fail: true }), {
+        log: (message) => logged.push(message),
+      }),
+    };
+
+    await deleteComment(failing, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      isStaff: false,
+    });
+
+    const saved = db.select().from(schema.comments).get();
+    expect(saved?.deletedAt).not.toBeNull();
+    expect(logged).toEqual([
+      `Knock: could not archive Notifications about comment ${question.id}`,
+    ]);
+  });
+});

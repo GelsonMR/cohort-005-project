@@ -1,4 +1,5 @@
 import type {
+  ArchiveMatch,
   KnockClient,
   KnockTrigger,
   KnockUser,
@@ -16,6 +17,8 @@ export type RecordedTrigger = KnockTrigger & {
 export type RecordingKnock = KnockClient & {
   triggers: RecordedTrigger[];
   identified: KnockUser[];
+  /** The trigger data each archive request matched on, in order. */
+  archived: ArchiveMatch[];
 };
 
 export function recordingKnock(
@@ -23,6 +26,7 @@ export function recordingKnock(
 ): RecordingKnock {
   const triggers: RecordedTrigger[] = [];
   const identified: KnockUser[] = [];
+  const archived: ArchiveMatch[] = [];
 
   function maybeFail() {
     if (options.fail) throw new Error("Knock is down (recording stand-in)");
@@ -31,6 +35,7 @@ export function recordingKnock(
   return {
     triggers,
     identified,
+    archived,
     async trigger(workflowKey, trigger, idempotencyKey) {
       maybeFail();
       triggers.push({ workflowKey, idempotencyKey, ...trigger });
@@ -38,6 +43,10 @@ export function recordingKnock(
     async identify(user) {
       maybeFail();
       identified.push(user);
+    },
+    async archiveMessages(triggerData) {
+      maybeFail();
+      archived.push(triggerData);
     },
   };
 }
