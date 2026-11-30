@@ -17,6 +17,7 @@ import { Button } from "~/components/ui/button";
 import { Ticket, AlertCircle, CheckCircle2, Globe } from "lucide-react";
 import { data } from "react-router";
 import { db } from "~/db";
+import { getNotifier } from "~/lib/notifier.server";
 
 const redeemParamsSchema = z.object({
   code: z.string().min(1),
@@ -89,7 +90,13 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   const userCountry = await resolveCountry(request);
-  const result = claimSeat(db, code, currentUserId, userCountry ?? "");
+  const result = await claimSeat(
+    db,
+    getNotifier(),
+    code,
+    currentUserId,
+    userCountry ?? ""
+  );
 
   if (!result.ok) {
     return data({ error: result.error }, { status: 400 });

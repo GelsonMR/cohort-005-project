@@ -5,6 +5,7 @@ import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
 import { getCurrentUserId } from "~/lib/session";
 import { getAccess, requireContentAccess } from "~/lib/access.server";
 import { renderComment } from "~/lib/comment-markdown.server";
+import { getNotifier } from "~/lib/notifier.server";
 import {
   CommentThread,
   type RenderedComment,
@@ -813,8 +814,8 @@ export async function action({ params, request }: Route.ActionArgs) {
         if (!parsed.success) {
           return { ok: false, error: "Enter a comment before posting." };
         }
-        postComment(
-          { db },
+        await postComment(
+          { db, notifier: getNotifier() },
           {
             userId: currentUserId,
             lessonId,
