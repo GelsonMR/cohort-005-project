@@ -102,11 +102,20 @@ export function Message({ html }: { html: string }) {
 
 /**
  * The current user's Notification Feed, live. Only one feed on a page should
- * show toasts for new arrivals: the bell's.
+ * show toasts for new arrivals: the bell's. With `categories`, Knock returns
+ * only Notifications whose workflow names any of them (the Inbox's chips).
  */
 export function useNotificationFeed(
   access: FeedAccess | null,
-  { pageSize = 20, toasts = true }: { pageSize?: number; toasts?: boolean } = {}
+  {
+    pageSize = 20,
+    toasts = true,
+    categories,
+  }: {
+    pageSize?: number;
+    toasts?: boolean;
+    categories?: readonly string[];
+  } = {}
 ) {
   const [state, setState] = useState<FeedState>(EMPTY);
   const [feed, setFeed] = useState<Feed | null>(null);
@@ -120,6 +129,9 @@ export function useNotificationFeed(
   const publicApiKey = access?.publicApiKey;
   const feedChannelId = access?.feedChannelId;
   const firstToken = access?.userToken;
+  // A stable value for the effect, so a new array with the same categories
+  // doesn't restart the feed.
+  const categoryKey = categories?.join(",") ?? "";
 
   useEffect(() => {
     if (!userId || !publicApiKey || !feedChannelId || !firstToken) return;
@@ -134,6 +146,7 @@ export function useNotificationFeed(
     const feed = knock.feeds.initialize(feedChannelId, {
       archived: "exclude",
       page_size: pageSize,
+      workflow_categories: categoryKey ? categoryKey.split(",") : undefined,
     });
     setFeed(feed);
 
@@ -174,8 +187,9 @@ export function useNotificationFeed(
       setFeed(null);
       setState(EMPTY);
     };
-    // A new user means a new feed. A new token for the same user does not.
-  }, [userId, publicApiKey, feedChannelId, pageSize, toasts]);
+    // A new user or filter means a new feed. A new token for the same user
+    // does not.
+  }, [userId, publicApiKey, feedChannelId, pageSize, toasts, categoryKey]);
 
   return { ...state, feed };
 }

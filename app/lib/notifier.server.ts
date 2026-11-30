@@ -2,9 +2,9 @@ import Knock, { signUserToken } from "@knocklabs/node";
 import type { UserRole } from "~/db/schema";
 import {
   PREFERENCE_DEFAULTS,
+  PreferenceCategory,
   type NotificationData,
   type NotificationType,
-  type PreferenceCategory,
 } from "~/lib/notifications";
 
 // ─── The Notifier ───
@@ -87,8 +87,8 @@ export type Notifier = {
   send(notification: Notification): Promise<void>;
   /**
    * Signs a user token for this person, so their browser can read only their
-   * own Feed, and tells Knock their current details. Null when Knock isn't
-   * configured.
+   * own Feed, and tells Knock their current details without waiting for it
+   * (a failure is logged). Null when Knock isn't configured.
    */
   issueFeedAccess(person: Person): Promise<FeedAccess | null>;
   /**
@@ -166,11 +166,12 @@ export function createNotifier(
       const { signingKey, publicApiKey, feedChannelId } = config;
       if (!signingKey || !publicApiKey || !feedChannelId) return null;
 
-      try {
-        await client.identify(toKnockUser(person));
-      } catch (error) {
+      // The token is signed here, without Knock. Telling Knock the person's
+      // details runs in the background, so a slow or down Knock never holds
+      // up the page.
+      void client.identify(toKnockUser(person)).catch((error: unknown) => {
         log(`Knock: could not update user ${person.id}`, error);
-      }
+      });
 
       return {
         userId: String(person.id),
@@ -187,9 +188,7 @@ export function createNotifier(
       try {
         const chosen = await client.getPreferences(String(person.id));
         const preferences = { ...PREFERENCE_DEFAULTS };
-        for (const category of Object.keys(
-          preferences
-        ) as PreferenceCategory[]) {
+        for (const category of Object.values(PreferenceCategory)) {
           const value = chosen[category];
           if (typeof value === "boolean") preferences[category] = value;
         }

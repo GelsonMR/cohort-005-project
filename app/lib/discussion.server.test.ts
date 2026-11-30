@@ -3,12 +3,11 @@ import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import {
   CommentNotFoundError,
-  type DiscussionDeps,
   deleteComment,
   editComment,
   postComment,
 } from "./discussion.server";
-import { createNotifier } from "./notifier.server";
+import { createNotifier, type Notifier } from "./notifier.server";
 import { recordingKnock, type RecordingKnock } from "~/test/recording-knock";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -17,14 +16,14 @@ let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
 let lessonId: number;
 let knock: RecordingKnock;
-let deps: DiscussionDeps;
+let notifier: Notifier;
 
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
   lessonId = addLesson(1);
   knock = recordingKnock();
-  deps = { db, notifier: createNotifier(knock) };
+  notifier = createNotifier(knock);
 });
 
 function addLesson(position: number) {
@@ -42,7 +41,7 @@ function addLesson(position: number) {
 
 describe("postComment", () => {
   it("posts a Discussion Question with a trimmed body", async () => {
-    const question = await postComment(deps, {
+    const question = await postComment(db, notifier, {
       userId: base.user.id,
       lessonId,
       parentId: null,
@@ -60,7 +59,7 @@ describe("postComment", () => {
   it("posts a Discussion Reply under a Discussion Question", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const reply = await postComment(deps, {
+    const reply = await postComment(db, notifier, {
       userId: base.instructor.id,
       lessonId,
       parentId: question.id,
@@ -72,7 +71,7 @@ describe("postComment", () => {
 
   it("refuses a reply to a reply, because replies are one level deep", async () => {
     const question = await ask(base.user.id, lessonId);
-    const reply = await postComment(deps, {
+    const reply = await postComment(db, notifier, {
       userId: base.instructor.id,
       lessonId,
       parentId: question.id,
@@ -80,7 +79,7 @@ describe("postComment", () => {
     });
 
     await expect(
-      postComment(deps, {
+      postComment(db, notifier, {
         userId: base.user.id,
         lessonId,
         parentId: reply.id,
@@ -94,7 +93,7 @@ describe("postComment", () => {
     const question = await ask(base.user.id, otherLessonId);
 
     await expect(
-      postComment(deps, {
+      postComment(db, notifier, {
         userId: base.user.id,
         lessonId,
         parentId: question.id,
@@ -105,7 +104,7 @@ describe("postComment", () => {
 
   it("refuses a reply to a comment that does not exist", async () => {
     await expect(
-      postComment(deps, {
+      postComment(db, notifier, {
         userId: base.user.id,
         lessonId,
         parentId: 9999,
@@ -116,7 +115,7 @@ describe("postComment", () => {
 
   it("refuses an empty body", async () => {
     await expect(
-      postComment(deps, {
+      postComment(db, notifier, {
         userId: base.user.id,
         lessonId,
         parentId: null,
@@ -127,7 +126,7 @@ describe("postComment", () => {
 
   it("refuses a comment on a lesson that does not exist", async () => {
     await expect(
-      postComment(deps, {
+      postComment(db, notifier, {
         userId: base.user.id,
         lessonId: 9999,
         parentId: null,
@@ -141,10 +140,12 @@ describe("editComment", () => {
   it("lets the author change the body and marks it edited", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const edited = editComment(
-      { db },
-      { commentId: question.id, lessonId, userId: base.user.id, body: " New " }
-    );
+    const edited = editComment(db, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      body: " New ",
+    });
 
     expect(edited.body).toBe("New");
     expect(edited.editedAt).not.toBeNull();
@@ -154,21 +155,18 @@ describe("editComment", () => {
     const question = await ask(base.user.id, lessonId);
 
     expect(() =>
-      editComment(
-        { db },
-        {
-          commentId: question.id,
-          lessonId,
-          userId: base.instructor.id,
-          body: "Hijacked",
-        }
-      )
+      editComment(db, {
+        commentId: question.id,
+        lessonId,
+        userId: base.instructor.id,
+        body: "Hijacked",
+      })
     ).toThrow("You can only edit your own comments");
   });
 
   it("refuses to edit a deleted comment", async () => {
     const question = await ask(base.user.id, lessonId);
-    await deleteComment(deps, {
+    await deleteComment(db, notifier, {
       commentId: question.id,
       lessonId,
       userId: base.user.id,
@@ -176,10 +174,12 @@ describe("editComment", () => {
     });
 
     expect(() =>
-      editComment(
-        { db },
-        { commentId: question.id, lessonId, userId: base.user.id, body: "X" }
-      )
+      editComment(db, {
+        commentId: question.id,
+        lessonId,
+        userId: base.user.id,
+        body: "X",
+      })
     ).toThrow("Comment has been deleted");
   });
 
@@ -187,10 +187,12 @@ describe("editComment", () => {
     const question = await ask(base.user.id, addLesson(2));
 
     expect(() =>
-      editComment(
-        { db },
-        { commentId: question.id, lessonId, userId: base.user.id, body: "X" }
-      )
+      editComment(db, {
+        commentId: question.id,
+        lessonId,
+        userId: base.user.id,
+        body: "X",
+      })
     ).toThrow(CommentNotFoundError);
   });
 });
@@ -199,7 +201,7 @@ describe("deleteComment", () => {
   it("lets the author delete their comment", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const deleted = await deleteComment(deps, {
+    const deleted = await deleteComment(db, notifier, {
       commentId: question.id,
       lessonId,
       userId: base.user.id,
@@ -212,7 +214,7 @@ describe("deleteComment", () => {
   it("lets staff delete someone else's comment", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    const deleted = await deleteComment(deps, {
+    const deleted = await deleteComment(db, notifier, {
       commentId: question.id,
       lessonId,
       userId: base.instructor.id,
@@ -226,7 +228,7 @@ describe("deleteComment", () => {
     const question = await ask(base.instructor.id, lessonId);
 
     await expect(
-      deleteComment(deps, {
+      deleteComment(db, notifier, {
         commentId: question.id,
         lessonId,
         userId: base.user.id,
@@ -243,9 +245,9 @@ describe("deleteComment", () => {
       userId: base.user.id,
       isStaff: false,
     };
-    const first = await deleteComment(deps, input);
+    const first = await deleteComment(db, notifier, input);
 
-    const second = await deleteComment(deps, input);
+    const second = await deleteComment(db, notifier, input);
 
     expect(second.deletedAt).toBe(first.deletedAt);
   });
@@ -254,7 +256,7 @@ describe("deleteComment", () => {
     const question = await ask(base.user.id, addLesson(2));
 
     await expect(
-      deleteComment(deps, {
+      deleteComment(db, notifier, {
         commentId: question.id,
         lessonId,
         userId: base.user.id,
@@ -265,7 +267,7 @@ describe("deleteComment", () => {
 });
 
 async function ask(userId: number, onLessonId: number, body = "A question") {
-  return postComment(deps, {
+  return postComment(db, notifier, {
     userId,
     lessonId: onLessonId,
     parentId: null,
@@ -275,7 +277,7 @@ async function ask(userId: number, onLessonId: number, body = "A question") {
 
 describe("notifying the course's Instructor of a Discussion Question", () => {
   it("tells the Instructor who asked, on which lesson, with a snippet and a link to the lesson", async () => {
-    const question = await postComment(deps, {
+    const question = await postComment(db, notifier, {
       userId: base.user.id,
       lessonId,
       parentId: null,
@@ -342,14 +344,11 @@ describe("a Discussion Notification's snippet and delivery", () => {
 
   it("keeps the comment saved and logs it when Knock fails", async () => {
     const logged: string[] = [];
-    const failing = {
-      db,
-      notifier: createNotifier(recordingKnock({ fail: true }), {
-        log: (message) => logged.push(message),
-      }),
-    };
+    const failing = createNotifier(recordingKnock({ fail: true }), {
+      log: (message) => logged.push(message),
+    });
 
-    const question = await postComment(failing, {
+    const question = await postComment(db, failing, {
       userId: base.user.id,
       lessonId,
       parentId: null,
@@ -372,7 +371,7 @@ describe("notifying the question's author of a Discussion Reply", () => {
   it("tells only the question's author who replied, with a snippet and a link to the lesson", async () => {
     const priya = addUser("Priya", schema.UserRole.Student);
     const question = await ask(base.user.id, lessonId);
-    await postComment(deps, {
+    await postComment(db, notifier, {
       userId: priya.id,
       lessonId,
       parentId: question.id,
@@ -380,7 +379,7 @@ describe("notifying the question's author of a Discussion Reply", () => {
     });
     knock.triggers.length = 0;
 
-    const reply = await postComment(deps, {
+    const reply = await postComment(db, notifier, {
       userId: base.instructor.id,
       lessonId,
       parentId: question.id,
@@ -416,7 +415,7 @@ describe("notifying the question's author of a Discussion Reply", () => {
     const question = await ask(base.user.id, lessonId);
     knock.triggers.length = 0;
 
-    await postComment(deps, {
+    await postComment(db, notifier, {
       userId: base.user.id,
       lessonId,
       parentId: question.id,
@@ -442,14 +441,14 @@ function addUser(name: string, role: schema.UserRole) {
 describe("archiving a deleted comment's Notifications", () => {
   it("archives only a deleted Discussion Question's Notifications, leaving its replies' alone", async () => {
     const question = await ask(base.user.id, lessonId);
-    await postComment(deps, {
+    await postComment(db, notifier, {
       userId: base.instructor.id,
       lessonId,
       parentId: question.id,
       body: "Functions remember their scope.",
     });
 
-    await deleteComment(deps, {
+    await deleteComment(db, notifier, {
       commentId: question.id,
       lessonId,
       userId: base.user.id,
@@ -461,14 +460,14 @@ describe("archiving a deleted comment's Notifications", () => {
 
   it("archives a deleted Discussion Reply's Notifications", async () => {
     const question = await ask(base.user.id, lessonId);
-    const reply = await postComment(deps, {
+    const reply = await postComment(db, notifier, {
       userId: base.instructor.id,
       lessonId,
       parentId: question.id,
       body: "Functions remember their scope.",
     });
 
-    await deleteComment(deps, {
+    await deleteComment(db, notifier, {
       commentId: reply.id,
       lessonId,
       userId: base.instructor.id,
@@ -481,10 +480,12 @@ describe("archiving a deleted comment's Notifications", () => {
   it("archives nothing when a comment is edited", async () => {
     const question = await ask(base.user.id, lessonId);
 
-    editComment(
-      { db },
-      { commentId: question.id, lessonId, userId: base.user.id, body: "New" }
-    );
+    editComment(db, {
+      commentId: question.id,
+      lessonId,
+      userId: base.user.id,
+      body: "New",
+    });
 
     expect(knock.archived).toEqual([]);
   });
@@ -492,14 +493,11 @@ describe("archiving a deleted comment's Notifications", () => {
   it("still deletes the comment and logs it when Knock fails to archive", async () => {
     const question = await ask(base.user.id, lessonId);
     const logged: string[] = [];
-    const failing = {
-      db,
-      notifier: createNotifier(recordingKnock({ fail: true }), {
-        log: (message) => logged.push(message),
-      }),
-    };
+    const failing = createNotifier(recordingKnock({ fail: true }), {
+      log: (message) => logged.push(message),
+    });
 
-    await deleteComment(failing, {
+    await deleteComment(db, failing, {
       commentId: question.id,
       lessonId,
       userId: base.user.id,
@@ -511,5 +509,77 @@ describe("archiving a deleted comment's Notifications", () => {
     expect(logged).toEqual([
       `Knock: could not archive Notifications about comment ${question.id}`,
     ]);
+  });
+});
+
+describe("a Discussion Notification's idempotency key", () => {
+  /**
+   * Posts a Discussion Question, then a Discussion Reply to it, in a brand-new
+   * database, and returns the key of each Notification sent.
+   */
+  async function postInAFreshWorld() {
+    const freshDb = createTestDb();
+    const fresh = seedBaseData(freshDb);
+    const module = freshDb
+      .insert(schema.modules)
+      .values({ courseId: fresh.course.id, title: "Module", position: 1 })
+      .returning()
+      .get();
+    const lesson = freshDb
+      .insert(schema.lessons)
+      .values({ moduleId: module.id, title: "Lesson", position: 1 })
+      .returning()
+      .get();
+    const replier = freshDb
+      .insert(schema.users)
+      .values({
+        name: "Priya",
+        email: "priya@example.com",
+        role: schema.UserRole.Student,
+      })
+      .returning()
+      .get();
+    const freshKnock = recordingKnock();
+    const freshNotifier = createNotifier(freshKnock);
+
+    const question = await postComment(freshDb, freshNotifier, {
+      userId: fresh.user.id,
+      lessonId: lesson.id,
+      parentId: null,
+      body: "How do closures work?",
+    });
+    await postComment(freshDb, freshNotifier, {
+      userId: replier.id,
+      lessonId: lesson.id,
+      parentId: question.id,
+      body: "Same question here",
+    });
+
+    return freshKnock.triggers.map((trigger) => ({
+      workflowKey: trigger.workflowKey,
+      idempotencyKey: trigger.idempotencyKey,
+    }));
+  }
+
+  it("is the same for a Discussion Question when the same post runs again", async () => {
+    const first = await postInAFreshWorld();
+    const second = await postInAFreshWorld();
+
+    expect(first[0]).toEqual({
+      workflowKey: "discussion-question",
+      idempotencyKey: "comment-1-posted",
+    });
+    expect(second[0]).toEqual(first[0]);
+  });
+
+  it("is the same for a Discussion Reply when the same post runs again", async () => {
+    const first = await postInAFreshWorld();
+    const second = await postInAFreshWorld();
+
+    expect(first[1]).toEqual({
+      workflowKey: "discussion-reply",
+      idempotencyKey: "comment-2-posted",
+    });
+    expect(second[1]).toEqual(first[1]);
   });
 });

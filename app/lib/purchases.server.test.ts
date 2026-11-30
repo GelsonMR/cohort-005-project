@@ -269,3 +269,31 @@ function purchaseCount(userId: number) {
     .where(eq(schema.purchases.userId, userId))
     .all().length;
 }
+
+describe("an Individual Purchase's idempotency key", () => {
+  /** Buys the course in a brand-new database; returns each key sent. */
+  async function buyInAFreshWorld() {
+    const freshDb = createTestDb();
+    const fresh = seedBaseData(freshDb);
+    const freshKnock = recordingKnock();
+
+    await buyIndividualPurchase(
+      freshDb,
+      createNotifier(freshKnock),
+      fresh.user.id,
+      fresh.course.id,
+      7900,
+      "US"
+    );
+
+    return freshKnock.triggers.map((trigger) => trigger.idempotencyKey);
+  }
+
+  it("is the same for Enrollment when the same purchase runs again", async () => {
+    const first = await buyInAFreshWorld();
+    const second = await buyInAFreshWorld();
+
+    expect(first).toEqual(["enrollment-1-created"]);
+    expect(second).toEqual(first);
+  });
+});

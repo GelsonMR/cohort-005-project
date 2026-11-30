@@ -3,7 +3,10 @@ import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { TeamMemberRole, UserRole } from "~/db/schema";
 import { canOpenInbox, requireInbox } from "./inbox.server";
-import { buyTeamLicence } from "./purchases.server";
+import { buyIndividualPurchase, buyTeamLicence } from "./purchases.server";
+import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
+import { createNotifier } from "./notifier.server";
+import { recordingKnock } from "~/test/recording-knock";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -23,11 +26,29 @@ function addUser(name: string, role: UserRole) {
     .get();
 }
 
-function makeTeamAdmin(userId: number) {
-  const team = db.insert(schema.teams).values({}).returning().get();
-  db.insert(schema.teamMembers)
-    .values({ teamId: team.id, userId, role: TeamMemberRole.Admin })
-    .run();
+function notifier() {
+  return createNotifier(recordingKnock());
+}
+
+async function refund(purchaseId: number) {
+  const admin = addUser("Pat", UserRole.Admin);
+  const raised = await raiseRefundRequest(
+    db,
+    notifier(),
+    purchaseId,
+    base.user.id,
+    "No.",
+    new Date()
+  );
+  if (!raised.ok) throw new Error(raised.error);
+  await approveRefundRequest(
+    db,
+    notifier(),
+    raised.refundRequestId,
+    admin.id,
+    null,
+    new Date()
+  );
 }
 
 /** The status and message of the response a loader would fail with. */
@@ -85,18 +106,45 @@ describe("who may open the Inbox", () => {
   });
 
   it("lets a Team Admin in", () => {
-    makeTeamAdmin(base.user.id);
+    buyTeamLicence(db, base.user.id, base.course.id, 15800, "US", 2);
 
     expect(requireInbox(db, base.user.id).user.id).toBe(base.user.id);
   });
 
-  it("doesn't count a Team member who isn't its admin", () => {
+  it("still lets a Team Admin in once their only Team Licence was refunded", async () => {
+    const { purchase } = buyTeamLicence(
+      db,
+      base.user.id,
+      base.course.id,
+      15800,
+      "US",
+      2
+    );
+    await refund(purchase.id);
+
+    expect(requireInbox(db, base.user.id).user.id).toBe(base.user.id);
+  });
+
+  it("turns away a Student whose only Purchase is an Individual Purchase", async () => {
+    await buyIndividualPurchase(
+      db,
+      notifier(),
+      base.user.id,
+      base.course.id,
+      7900,
+      "US"
+    );
+
+    expect(rejection(() => requireInbox(db, base.user.id)).status).toBe(403);
+  });
+
+  it("doesn't count team membership without a Team Licence", () => {
     const team = db.insert(schema.teams).values({}).returning().get();
     db.insert(schema.teamMembers)
       .values({
         teamId: team.id,
         userId: base.user.id,
-        role: TeamMemberRole.Member,
+        role: TeamMemberRole.Admin,
       })
       .run();
 
@@ -104,11 +152,11 @@ describe("who may open the Inbox", () => {
   });
 });
 
-describe("who sees \"Open inbox\" in the bell", () => {
+describe('who sees "Open inbox" in the bell', () => {
   it("shows it to Instructors, Platform Admins and Team Admins", () => {
     const admin = addUser("Pat", UserRole.Admin);
     const teamAdmin = addUser("Tara", UserRole.Student);
-    makeTeamAdmin(teamAdmin.id);
+    buyTeamLicence(db, teamAdmin.id, base.course.id, 15800, "US", 2);
 
     expect(canOpenInbox(db, base.instructor.id)).toBe(true);
     expect(canOpenInbox(db, admin.id)).toBe(true);

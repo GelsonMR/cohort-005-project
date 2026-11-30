@@ -1,9 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
-import { getSeatAvailability, type Db } from "~/lib/refunds.server";
+import type { Db, Queryable } from "~/db/types";
+import { getSeatAvailability } from "~/lib/refunds.server";
+import { findPerson, personColumns } from "~/lib/people.server";
 import { isEnrolled, notifyInstructor } from "~/lib/purchases.server";
 import { NotificationType } from "~/lib/notifications";
-import type { Notifier } from "~/lib/notifier.server";
+import type { Notifier, Person } from "~/lib/notifier.server";
 
 // ─── Seats ───
 // A Student claiming a Seat on a Team Licence to get an Enrollment, and every
@@ -11,9 +13,6 @@ import type { Notifier } from "~/lib/notifier.server";
 //
 // Every function takes the database first, so tests can hand in an in-memory
 // one. Uses positional parameters (project convention).
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-type Queryable = Db | Tx;
 
 type Seat = typeof coupons.$inferSelect;
 type Course = typeof courses.$inferSelect;
@@ -28,14 +27,14 @@ export type SeatClaimBlocker =
   | "country_mismatch";
 
 const BLOCKER_MESSAGES: Record<SeatClaimBlocker, string> = {
-  already_claimed: "Coupon has already been redeemed",
+  already_claimed: "This Seat has already been claimed",
   already_enrolled: "You are already enrolled in this course",
   on_hold:
-    "This seat can't be claimed right now. Ask the person who shared it with you.",
+    "This Seat can't be claimed right now. Ask the person who shared it with you.",
   refunded:
-    "This seat is no longer available. Ask the person who shared it with you.",
+    "This Seat is no longer available. Ask the person who shared it with you.",
   country_mismatch:
-    "This coupon can only be redeemed from the same country as the purchaser",
+    "This Seat can only be claimed from the country its Team Licence was bought in",
 };
 
 export function seatClaimMessage(blocker: SeatClaimBlocker): string {
@@ -81,7 +80,11 @@ export function seatExists(db: Db, code: string): boolean {
     .get();
 }
 
-function check(
+/**
+ * Whether this Student could claim the Seat with this code right now, and if
+ * not, why. Null when there is no such Seat. Pass "" for an unknown country.
+ */
+export function checkSeatClaim(
   db: Queryable,
   code: string,
   userId: number,
@@ -102,19 +105,6 @@ function check(
   };
 }
 
-/**
- * Whether this Student could claim the Seat with this code right now, and if
- * not, why. Null when there is no such Seat. Pass "" for an unknown country.
- */
-export function checkSeatClaim(
-  db: Db,
-  code: string,
-  userId: number,
-  userCountry: string
-): SeatClaimCheck | null {
-  return check(db, code, userId, userCountry);
-}
-
 export type ClaimSeatResult =
   | { ok: true; seat: Seat; course: Course; enrollment: Enrollment }
   | { ok: false; error: string };
@@ -132,8 +122,8 @@ export async function claimSeat(
   userCountry: string
 ): Promise<ClaimSeatResult> {
   const result = db.transaction((tx): ClaimSeatResult => {
-    const found = check(tx, code, userId, userCountry);
-    if (!found) return { ok: false, error: "Coupon not found" };
+    const found = checkSeatClaim(tx, code, userId, userCountry);
+    if (!found) return { ok: false, error: "Seat not found" };
     if (found.blocker) {
       return { ok: false, error: seatClaimMessage(found.blocker) };
     }
@@ -157,18 +147,13 @@ export async function claimSeat(
 }
 
 type ClaimedSeat = Extract<ClaimSeatResult, { ok: true }>;
-type User = typeof users.$inferSelect;
 
 /**
  * Every Notification a Seat claim sends. Runs after the claim is saved. The
  * Notifier catches each send's failure, so one failing doesn't stop the other.
  */
 async function notifyClaim(db: Db, notifier: Notifier, claim: ClaimedSeat) {
-  const student = db
-    .select()
-    .from(users)
-    .where(eq(users.id, claim.enrollment.userId))
-    .get();
+  const student = findPerson(db, claim.enrollment.userId);
   if (!student) return;
 
   await notifyTeamAdmin(db, notifier, claim, student);
@@ -180,10 +165,10 @@ async function notifyTeamAdmin(
   db: Db,
   notifier: Notifier,
   { seat, course }: ClaimedSeat,
-  student: User
+  student: Person
 ) {
   const teamAdmin = db
-    .select({ id: users.id, name: users.name, role: users.role })
+    .select(personColumns)
     .from(purchases)
     .innerJoin(users, eq(users.id, purchases.userId))
     .where(eq(purchases.id, seat.purchaseId))
