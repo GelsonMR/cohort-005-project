@@ -1,0 +1,27 @@
+{
+  "name": "Refund Request approved",
+  "description": "Tells the buyer (a Student, or the Team Admin for a Team Licence) that a Platform Admin approved their Refund Request.",
+  "steps": [
+    {
+      "name": "In-app feed",
+      "type": "channel",
+      "template": {
+        "action_url": "{{ data.url }}",
+        "markdown_body@": "in_app_feed_1/markdown_body.md"
+      },
+      "ref": "in_app_feed_1",
+      "channel_type": "in_app_feed",
+      "channel_key": "in-app"
+    }
+  ],
+  "categories": [
+    "refund-request-decisions"
+  ],
+  "trigger_frequency": "every_trigger",
+  "__readonly": {
+    "key": "refund-request-approved",
+    "active": true,
+    "valid": true
+  },
+  "$schema": "https://schemas.knock.app/cli/workflow.json"
+}

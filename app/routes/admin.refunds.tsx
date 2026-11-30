@@ -22,6 +22,7 @@ import {
 } from "~/lib/refunds.server";
 import { RULE_BREAK_LABELS } from "~/lib/refund-rules";
 import { sendEmail } from "~/lib/mailer.server";
+import { getNotifier } from "~/lib/notifier.server";
 
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
@@ -108,15 +109,17 @@ export async function action({ request }: Route.ActionArgs) {
 
   const result =
     intent === "approve"
-      ? approveRefundRequest(
+      ? await approveRefundRequest(
           db,
+          getNotifier(),
           refundRequestId,
           platformAdmin.id,
           note || null,
           new Date()
         )
-      : declineRefundRequest(
+      : await declineRefundRequest(
           db,
+          getNotifier(),
           refundRequestId,
           platformAdmin.id,
           note,
