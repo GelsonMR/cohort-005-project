@@ -130,6 +130,23 @@ export const INBOX_FILTERS: {
 export type InboxFilter = (typeof INBOX_FILTERS)[number];
 
 /**
+ * Whether "Mark all as read" must ask first. Knock marks every Notification
+ * as read, whatever chip is on, so it asks when a chip is on and some unread
+ * Notifications sit outside it.
+ */
+export function markAllNeedsConfirmation({
+  filtered,
+  unreadEverywhere,
+  unreadInFilter,
+}: {
+  filtered: boolean;
+  unreadEverywhere: number;
+  unreadInFilter: number;
+}): boolean {
+  return filtered && unreadEverywhere > unreadInFilter;
+}
+
+/**
  * What every Notification carries, whatever its type: where clicking it goes,
  * and an optional one-line quote shown under the message in the bell.
  * Each workflow's template reads its own extra fields.

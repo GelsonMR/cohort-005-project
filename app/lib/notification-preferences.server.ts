@@ -136,7 +136,8 @@ export async function listNotificationSwitches(
 
 /**
  * Mutes or unmutes one kind of Notification the person can get. Throws 403
- * for a kind they don't get, and 503 when Knock couldn't save it.
+ * for a kind they don't get. Says whether Knock saved it: when it couldn't,
+ * the person stays on Settings and can try again.
  */
 export async function setNotificationPreference(
   db: Db,
@@ -144,13 +145,11 @@ export async function setNotificationPreference(
   userId: number,
   category: PreferenceCategory,
   enabled: boolean
-): Promise<void> {
+): Promise<{ saved: boolean }> {
   const person = findPerson(db, userId);
   if (!receivableCategories(db, person).includes(category)) {
     throw data("You don't get that kind of Notification.", { status: 403 });
   }
   const saved = await notifier.setPreference(person, category, enabled);
-  if (!saved) {
-    throw data("Couldn't save that. Please try again.", { status: 503 });
-  }
+  return { saved };
 }

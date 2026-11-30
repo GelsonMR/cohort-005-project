@@ -338,13 +338,15 @@ describe("whether each switch is on", () => {
 
 describe("flipping a switch", () => {
   it("saves the person's choice for that kind in Knock", async () => {
-    await setNotificationPreference(
-      db,
-      notifier,
-      base.user.id,
-      "refund-request-decisions",
-      false
-    );
+    expect(
+      await setNotificationPreference(
+        db,
+        notifier,
+        base.user.id,
+        "refund-request-decisions",
+        false
+      )
+    ).toEqual({ saved: true });
 
     expect(knock.preferenceWrites).toEqual([
       {
@@ -380,19 +382,14 @@ describe("flipping a switch", () => {
     });
 
     expect(
-      await rejection(
-        setNotificationPreference(
-          db,
-          failing,
-          base.user.id,
-          "discussion-reply",
-          false
-        )
+      await setNotificationPreference(
+        db,
+        failing,
+        base.user.id,
+        "discussion-reply",
+        false
       )
-    ).toEqual({
-      status: 503,
-      message: "Couldn't save that. Please try again.",
-    });
+    ).toEqual({ saved: false });
     expect(logged).toEqual([
       `Knock: could not save discussion-reply preference for user ${base.user.id}`,
     ]);

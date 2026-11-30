@@ -7,7 +7,10 @@ import type { loader as layoutLoader } from "./layout.app";
 import { db } from "~/db";
 import { getCurrentUserId } from "~/lib/session";
 import { requireInbox } from "~/lib/inbox.server";
-import type { InboxFilter } from "~/lib/notifications";
+import {
+  markAllNeedsConfirmation,
+  type InboxFilter,
+} from "~/lib/notifications";
 import {
   Message,
   itemMessage,
@@ -17,6 +20,15 @@ import {
   useNotificationFeed,
 } from "~/components/notification-bell";
 import { cn } from "~/lib/utils";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 
 // ─── The Inbox ───
 // Every Notification for an Instructor, Platform Admin or Team Admin, grouped
@@ -82,7 +94,26 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
     layout?.feedAccess ?? null,
     { pageSize: 50, toasts: false, categories: filter?.categories }
   );
+  // Knock's "mark all" ignores the chip, so an unfiltered count says whether
+  // it would reach Notifications the chip hides. Kept open across chips, so
+  // the count is ready the moment one is picked.
+  const everywhere = useNotificationFeed(layout?.feedAccess ?? null, {
+    pageSize: 1,
+    toasts: false,
+  });
+  const [confirmingMarkAll, setConfirmingMarkAll] = useState(false);
   const selected = items.find((item) => item.id === selectedId) ?? null;
+
+  function markAll() {
+    if (!feed) return;
+    const needsConfirmation = markAllNeedsConfirmation({
+      filtered: filter !== null,
+      unreadEverywhere: everywhere.metadata.unread_count,
+      unreadInFilter: metadata.unread_count,
+    });
+    if (needsConfirmation) setConfirmingMarkAll(true);
+    else void feed.markAllAsRead();
+  }
 
   function select(item: FeedItem) {
     setSelectedId(item.id);
@@ -104,11 +135,31 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
               type="button"
               className="text-xs text-primary hover:underline disabled:opacity-40 disabled:hover:no-underline"
               disabled={!feed || metadata.unread_count === 0}
-              onClick={() => feed && void feed.markAllAsRead()}
+              onClick={markAll}
             >
               Mark all as read
             </button>
           </div>
+          <AlertDialog
+            open={confirmingMarkAll}
+            onOpenChange={setConfirmingMarkAll}
+          >
+            <AlertDialogContent>
+              <AlertDialogTitle>Mark every Notification as read?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This marks all your Notifications as read, not just{" "}
+                {filter?.label ?? "this kind"}.
+              </AlertDialogDescription>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => feed && void feed.markAllAsRead()}
+                >
+                  Mark all as read
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           <div className="mt-3 flex flex-wrap gap-1.5">
             {[null, ...filters].map((chip) => {
               const key = chip?.key ?? null;
