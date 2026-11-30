@@ -224,7 +224,7 @@ describe("notifying the Team Admin of a claim", () => {
 
     await claimSeat(db, notifier, seats[0].code, learner.id, "US");
 
-    expect(knock.triggers).toEqual([
+    expect(sent("seat-claimed")).toEqual([
       {
         workflowKey: "seat-claimed",
         idempotencyKey: `seat-${seats[0].id}-claimed`,
@@ -253,7 +253,7 @@ describe("notifying the Team Admin of a claim", () => {
     await claimSeat(db, notifier, seats[0].code, learner.id, "US");
     await claimSeat(db, notifier, seats[1].code, other.id, "US");
 
-    expect(knock.triggers.map((t) => t.data.seats_left)).toEqual([1, 0]);
+    expect(sent("seat-claimed").map((t) => t.data.seats_left)).toEqual([1, 0]);
   });
 
   it("sends nothing when the claim is refused", async () => {
@@ -264,7 +264,7 @@ describe("notifying the Team Admin of a claim", () => {
     expect(knock.triggers).toEqual([]);
   });
 
-  it("keeps the Seat claimed and the Enrollment when Knock fails", async () => {
+  it("keeps the Seat claimed and the Enrollment when Knock fails, and tries both sends", async () => {
     const logged: string[] = [];
     const failing = createNotifier(recordingKnock({ fail: true }), {
       log: (message) => logged.push(message),
@@ -282,11 +282,104 @@ describe("notifying the Team Admin of a claim", () => {
     expect(result.ok).toBe(true);
     expect(getSeat(seats[0].id)?.redeemedByUserId).toBe(learner.id);
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(true);
+    if (!result.ok) throw new Error(result.error);
+    expect(logged).toEqual([
+      `Knock: could not send seat-claimed (seat-${seats[0].id}-claimed)`,
+      `Knock: could not send enrollment (enrollment-${result.enrollment.id}-created)`,
+    ]);
+  });
+});
+
+describe("notifying the Instructor of a claim", () => {
+  it("sends the course's Instructor one Enrollment Notification with the Student and the course", async () => {
+    const { seats } = buySeats();
+
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(sent("enrollment")).toEqual([
+      {
+        workflowKey: "enrollment",
+        idempotencyKey: `enrollment-${result.enrollment.id}-created`,
+        recipients: [
+          {
+            id: String(base.instructor.id),
+            name: "Test Instructor",
+            role: "instructor",
+          },
+        ],
+        actor: { id: String(learner.id), name: "Lee", role: "student" },
+        data: {
+          url: `/instructor/${base.course.id}/students`,
+          student_name: "Lee",
+          course_title: "Test Course",
+        },
+      },
+    ]);
+  });
+
+  it("sends another one when a Lapsed Student claims a new Seat", async () => {
+    const { seats } = buySeats(2);
+    const first = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
+    unenroll(learner.id);
+
+    const second = await claimSeat(
+      db,
+      notifier,
+      seats[1].code,
+      learner.id,
+      "US"
+    );
+
+    if (!first.ok || !second.ok) throw new Error("claim refused");
+    expect(sent("enrollment").map((t) => t.idempotencyKey)).toEqual([
+      `enrollment-${first.enrollment.id}-created`,
+      `enrollment-${second.enrollment.id}-created`,
+    ]);
+  });
+
+  it("sends nothing for buying a Team Licence", async () => {
+    buySeats(3);
+
+    expect(knock.triggers).toEqual([]);
+  });
+
+  it("still tells the Instructor when the Claimed Seat send fails", async () => {
+    const logged: string[] = [];
+    const flaky = recordingKnock({ failWorkflow: "seat-claimed" });
+    const { seats } = buySeats();
+
+    const result = await claimSeat(
+      db,
+      createNotifier(flaky, { log: (message) => logged.push(message) }),
+      seats[0].code,
+      learner.id,
+      "US"
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(flaky.triggers.map((t) => t.workflowKey)).toEqual(["enrollment"]);
     expect(logged).toEqual([
       `Knock: could not send seat-claimed (seat-${seats[0].id}-claimed)`,
     ]);
   });
 });
+
+function sent(workflowKey: string) {
+  return knock.triggers.filter((t) => t.workflowKey === workflowKey);
+}
 
 describe("checkSeatClaim", () => {
   it("is not found for an unknown code", async () => {

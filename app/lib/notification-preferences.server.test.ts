@@ -90,7 +90,7 @@ describe("which switches a person gets", () => {
   });
 
   it("doesn't add Claimed Seat for an Individual Purchase", async () => {
-    buyIndividualPurchase(db, base.user.id, base.course.id, 7900, "US");
+    await buyIndividualPurchase(db, notifier, base.user.id, base.course.id, 7900, "US");
 
     expect(await categoriesFor(base.user.id)).not.toContain("claimed-seat");
   });

@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
 import { getSeatAvailability, type Db } from "~/lib/refunds.server";
-import { isEnrolled } from "~/lib/purchases.server";
+import { isEnrolled, notifyInstructor } from "~/lib/purchases.server";
 import { NotificationType } from "~/lib/notifications";
 import type { Notifier } from "~/lib/notifier.server";
 
@@ -159,7 +159,10 @@ export async function claimSeat(
 type ClaimedSeat = Extract<ClaimSeatResult, { ok: true }>;
 type User = typeof users.$inferSelect;
 
-/** Every Notification a Seat claim sends. Runs after the claim is saved. */
+/**
+ * Every Notification a Seat claim sends. Runs after the claim is saved. The
+ * Notifier catches each send's failure, so one failing doesn't stop the other.
+ */
 async function notifyClaim(db: Db, notifier: Notifier, claim: ClaimedSeat) {
   const student = db
     .select()
@@ -169,6 +172,7 @@ async function notifyClaim(db: Db, notifier: Notifier, claim: ClaimedSeat) {
   if (!student) return;
 
   await notifyTeamAdmin(db, notifier, claim, student);
+  await notifyInstructor(db, notifier, claim.enrollment);
 }
 
 /** Tells the Team Licence's buyer who claimed a Seat and how many are left. */
