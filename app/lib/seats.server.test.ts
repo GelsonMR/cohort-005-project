@@ -5,16 +5,22 @@ import * as schema from "~/db/schema";
 import { RefundStatus, UserRole } from "~/db/schema";
 import { buyTeamLicence, isEnrolled } from "./purchases.server";
 import { checkSeatClaim, claimSeat } from "./seats.server";
+import { recordingKnock, type RecordingKnock } from "~/test/recording-knock";
+import { createNotifier, type Notifier } from "./notifier.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
 let learner: typeof schema.users.$inferSelect;
+let knock: RecordingKnock;
+let notifier: Notifier;
 
 beforeEach(() => {
   db = createTestDb();
   base = seedBaseData(db);
+  knock = recordingKnock();
+  notifier = createNotifier(knock);
   learner = db
     .insert(schema.users)
     .values({ name: "Lee", email: "lee@example.com", role: UserRole.Student })
@@ -53,10 +59,16 @@ function unenroll(userId: number) {
 }
 
 describe("claimSeat", () => {
-  it("enrolls the Student and marks the Seat claimed by them", () => {
+  it("enrolls the Student and marks the Seat claimed by them", async () => {
     const { seats } = buySeats();
 
-    const result = claimSeat(db, seats[0].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
 
     expect(result.ok).toBe(true);
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(true);
@@ -66,29 +78,41 @@ describe("claimSeat", () => {
     expect(getSeat(seats[1].id)?.redeemedByUserId).toBeNull();
   });
 
-  it("enrolls a Lapsed Student again", () => {
+  it("enrolls a Lapsed Student again", async () => {
     const { seats } = buySeats();
-    claimSeat(db, seats[0].code, learner.id, "US");
+    await claimSeat(db, notifier, seats[0].code, learner.id, "US");
     unenroll(learner.id);
 
-    const result = claimSeat(db, seats[1].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[1].code,
+      learner.id,
+      "US"
+    );
 
     expect(result.ok).toBe(true);
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(true);
   });
 
-  it("can't claim a Seat that doesn't exist", () => {
-    expect(claimSeat(db, "NOPE", learner.id, "US")).toEqual({
+  it("can't claim a Seat that doesn't exist", async () => {
+    expect(await claimSeat(db, notifier, "NOPE", learner.id, "US")).toEqual({
       ok: false,
       error: "Coupon not found",
     });
   });
 
-  it("can't claim a Seat someone else already claimed", () => {
+  it("can't claim a Seat someone else already claimed", async () => {
     const { seats } = buySeats();
-    claimSeat(db, seats[0].code, base.instructor.id, "US");
+    await claimSeat(db, notifier, seats[0].code, base.instructor.id, "US");
 
-    const result = claimSeat(db, seats[0].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -97,7 +121,7 @@ describe("claimSeat", () => {
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
 
-  it("can't claim a Seat while its Team Licence has an Open Refund Request", () => {
+  it("can't claim a Seat while its Team Licence has an Open Refund Request", async () => {
     const { purchase, seats } = buySeats();
     db.insert(schema.refunds)
       .values({
@@ -107,7 +131,13 @@ describe("claimSeat", () => {
       })
       .run();
 
-    const result = claimSeat(db, seats[0].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -118,14 +148,20 @@ describe("claimSeat", () => {
     expect(getSeat(seats[0].id)?.redeemedByUserId).toBeNull();
   });
 
-  it("can't claim a refunded Seat", () => {
+  it("can't claim a refunded Seat", async () => {
     const { seats } = buySeats();
     db.update(schema.coupons)
       .set({ refundedAt: new Date().toISOString() })
       .where(eq(schema.coupons.id, seats[0].id))
       .run();
 
-    const result = claimSeat(db, seats[0].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -135,11 +171,17 @@ describe("claimSeat", () => {
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
 
-  it("can't claim a Seat when already enrolled, and leaves the Seat unclaimed", () => {
+  it("can't claim a Seat when already enrolled, and leaves the Seat unclaimed", async () => {
     const { seats } = buySeats();
-    claimSeat(db, seats[0].code, learner.id, "US");
+    await claimSeat(db, notifier, seats[0].code, learner.id, "US");
 
-    const result = claimSeat(db, seats[1].code, learner.id, "US");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[1].code,
+      learner.id,
+      "US"
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -148,10 +190,16 @@ describe("claimSeat", () => {
     expect(getSeat(seats[1].id)?.redeemedByUserId).toBeNull();
   });
 
-  it("can't claim a Seat from a different country than the buyer's", () => {
+  it("can't claim a Seat from a different country than the buyer's", async () => {
     const { seats } = buySeats(1, "US");
 
-    const result = claimSeat(db, seats[0].code, learner.id, "BR");
+    const result = await claimSeat(
+      db,
+      notifier,
+      seats[0].code,
+      learner.id,
+      "BR"
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -161,19 +209,91 @@ describe("claimSeat", () => {
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
 
-  it("can claim from anywhere when the buyer's country is unknown", () => {
+  it("can claim from anywhere when the buyer's country is unknown", async () => {
     const { seats } = buySeats(1, null);
 
-    expect(claimSeat(db, seats[0].code, learner.id, "").ok).toBe(true);
+    expect(
+      (await claimSeat(db, notifier, seats[0].code, learner.id, "")).ok
+    ).toBe(true);
+  });
+});
+
+describe("notifying the Team Admin of a claim", () => {
+  it("sends the buyer one Claimed Seat Notification with the claimer, the course and the Seats left", async () => {
+    const { seats } = buySeats(3);
+
+    await claimSeat(db, notifier, seats[0].code, learner.id, "US");
+
+    expect(knock.triggers).toEqual([
+      {
+        workflowKey: "seat-claimed",
+        idempotencyKey: `seat-${seats[0].id}-claimed`,
+        recipients: [
+          { id: String(base.user.id), name: "Test User", role: "student" },
+        ],
+        actor: { id: String(learner.id), name: "Lee", role: "student" },
+        data: {
+          url: "/team",
+          student_name: "Lee",
+          course_title: "Test Course",
+          seats_left: 2,
+        },
+      },
+    ]);
+  });
+
+  it("counts down the Seats left with each claim", async () => {
+    const { seats } = buySeats(2);
+    const other = db
+      .insert(schema.users)
+      .values({ name: "Ana", email: "ana@example.com", role: UserRole.Student })
+      .returning()
+      .get();
+
+    await claimSeat(db, notifier, seats[0].code, learner.id, "US");
+    await claimSeat(db, notifier, seats[1].code, other.id, "US");
+
+    expect(knock.triggers.map((t) => t.data.seats_left)).toEqual([1, 0]);
+  });
+
+  it("sends nothing when the claim is refused", async () => {
+    const { seats } = buySeats();
+
+    await claimSeat(db, notifier, seats[0].code, learner.id, "BR");
+
+    expect(knock.triggers).toEqual([]);
+  });
+
+  it("keeps the Seat claimed and the Enrollment when Knock fails", async () => {
+    const logged: string[] = [];
+    const failing = createNotifier(recordingKnock({ fail: true }), {
+      log: (message) => logged.push(message),
+    });
+    const { seats } = buySeats();
+
+    const result = await claimSeat(
+      db,
+      failing,
+      seats[0].code,
+      learner.id,
+      "US"
+    );
+
+    expect(result.ok).toBe(true);
+    expect(getSeat(seats[0].id)?.redeemedByUserId).toBe(learner.id);
+    expect(isEnrolled(db, learner.id, base.course.id)).toBe(true);
+    expect(logged).toEqual([
+      `Knock: could not send seat-claimed (seat-${seats[0].id}-claimed)`,
+    ]);
   });
 });
 
 describe("checkSeatClaim", () => {
-  it("is not found for an unknown code", () => {
+  it("is not found for an unknown code", async () => {
     expect(checkSeatClaim(db, "NOPE", learner.id, "US")).toBeNull();
   });
 
-  it("has no blocker for a Seat the Student can claim", () => {
+  it("has no blocker for a Seat the Student can claim", async () => {
     const { seats } = buySeats();
 
     const check = checkSeatClaim(db, seats[0].code, learner.id, "US");
@@ -182,16 +302,16 @@ describe("checkSeatClaim", () => {
     expect(check?.blocker).toBeNull();
   });
 
-  it("reports an already-claimed Seat before anything else", () => {
+  it("reports an already-claimed Seat before anything else", async () => {
     const { seats } = buySeats();
-    claimSeat(db, seats[0].code, learner.id, "US");
+    await claimSeat(db, notifier, seats[0].code, learner.id, "US");
 
     expect(checkSeatClaim(db, seats[0].code, learner.id, "BR")?.blocker).toBe(
       "already_claimed"
     );
   });
 
-  it("reports an enrolled Student, a Seat on hold, a refunded Seat and a country mismatch", () => {
+  it("reports an enrolled Student, a Seat on hold, a refunded Seat and a country mismatch", async () => {
     const { purchase, seats } = buySeats(3);
     db.update(schema.coupons)
       .set({ refundedAt: new Date().toISOString() })
