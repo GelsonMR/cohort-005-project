@@ -32,7 +32,15 @@ export interface KnockClient {
     idempotencyKey: string
   ): Promise<void>;
   identify(user: KnockUser): Promise<void>;
+  /**
+   * Archives every message, for every recipient, whose trigger data contains
+   * all of these fields.
+   */
+  archiveMessages(triggerData: ArchiveMatch): Promise<void>;
 }
+
+/** Trigger data fields a message must have to be archived. */
+export type ArchiveMatch = Record<string, string | number>;
 
 /** Someone in Cadence's database, with the details Knock is kept up to date with. */
 export type Person = { id: number; name: string; role: UserRole };
@@ -67,6 +75,11 @@ export type Notifier = {
    * configured.
    */
   issueFeedAccess(person: Person): Promise<FeedAccess | null>;
+  /**
+   * Archives the Notifications about one Discussion comment, for every
+   * recipient. Notifications about its replies are left alone.
+   */
+  archiveCommentNotifications(commentId: number): Promise<void>;
 };
 
 export type NotifierConfig = {
@@ -106,6 +119,17 @@ export function createNotifier(
       } catch (error) {
         log(
           `Knock: could not send ${notification.type} (${notification.idempotencyKey})`,
+          error
+        );
+      }
+    },
+
+    async archiveCommentNotifications(commentId) {
+      try {
+        await client.archiveMessages({ comment_id: commentId });
+      } catch (error) {
+        log(
+          `Knock: could not archive Notifications about comment ${commentId}`,
           error
         );
       }
@@ -154,6 +178,21 @@ export function knockClient(apiKey: string): KnockClient {
     async identify({ id, ...details }) {
       await knock.users.update(id, details);
     },
+    async archiveMessages(triggerData) {
+      const messageIds: string[] = [];
+      for await (const message of knock.messages.list({
+        trigger_data: JSON.stringify(triggerData),
+        engagement_status: ["unarchived"],
+      })) {
+        messageIds.push(message.id);
+      }
+      // Knock's batch endpoints take up to 50 message IDs at a time.
+      for (let i = 0; i < messageIds.length; i += 50) {
+        await knock.messages.batch.archive({
+          message_ids: messageIds.slice(i, i + 50),
+        });
+      }
+    },
   };
 }
 
@@ -165,6 +204,11 @@ const offlineKnock: KnockClient = {
     );
   },
   async identify() {},
+  async archiveMessages(triggerData) {
+    console.info(
+      `Knock is not configured: skipped archiving ${JSON.stringify(triggerData)}`
+    );
+  },
 };
 
 let appNotifier: Notifier | undefined;

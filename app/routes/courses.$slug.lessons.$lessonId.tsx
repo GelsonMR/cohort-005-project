@@ -847,8 +847,8 @@ export async function action({ params, request }: Route.ActionArgs) {
       if (!parsed.success) {
         return { ok: false, error: "Could not delete that comment." };
       }
-      deleteComment(
-        { db },
+      await deleteComment(
+        { db, notifier: getNotifier() },
         {
           commentId: parsed.data.commentId,
           lessonId,
