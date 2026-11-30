@@ -42,6 +42,10 @@ export const NotificationType = {
   RefundRequestApproved: "refund-request-approved",
   // Category: refund-request-decisions
   RefundRequestDeclined: "refund-request-declined",
+  // Category: discussion-question
+  DiscussionQuestion: "discussion-question",
+  // Category: discussion-reply
+  DiscussionReply: "discussion-reply",
 } as const;
 
 export type NotificationType =
