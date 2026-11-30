@@ -112,3 +112,21 @@ _Avoid_: Alert, Message, Activity
 **Notification Feed**:
 The place inside Cadence where a person sees their Notifications.
 _Avoid_: Inbox, Activity feed
+
+### Bookmarks and Notes
+
+**Bookmark**:
+A Student's flag on a Lesson, so they can find it again. One per Student per
+Lesson, and the Student is the only one who sees it.
+_Avoid_: Favourite, star, saved item
+
+**Note**:
+A Student's own writing about a Lesson, private to the Student who wrote it.
+One per Student per Lesson. A Note is not a Comment — a Comment is addressed
+to other people, a Note is addressed to nobody. No Instructor or Platform
+Admin can read it. Saving an empty Note clears it.
+_Avoid_: Annotation, scratchpad, memo
+
+An approved Refund keeps a Student's Bookmarks and Notes, as it keeps their
+progress. Rows for a Student with no Enrollment are expected, not orphans: the
+Lessons they point at are simply out of reach.
