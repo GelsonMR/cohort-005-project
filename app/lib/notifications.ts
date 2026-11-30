@@ -81,6 +81,8 @@ export const NotificationType = {
   RefundRequestOpened: "refund-request-opened",
   // Category: claimed-seat
   SeatClaimed: "seat-claimed",
+  // Category: enrollment (muted by default)
+  Enrollment: "enrollment",
 } as const;
 
 export type NotificationType =

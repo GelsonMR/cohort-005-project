@@ -1,0 +1,27 @@
+{
+  "name": "Enrollment",
+  "description": "Tells a course's Instructor that a Student enrolled, by an Individual Purchase or a Seat claim. Muted by default: the Instructor opts in under Settings.",
+  "steps": [
+    {
+      "name": "In-app feed",
+      "type": "channel",
+      "template": {
+        "action_url": "{{ data.url }}",
+        "markdown_body@": "in_app_feed_1/markdown_body.md"
+      },
+      "ref": "in_app_feed_1",
+      "channel_type": "in_app_feed",
+      "channel_key": "in-app"
+    }
+  ],
+  "categories": [
+    "enrollment"
+  ],
+  "trigger_frequency": "every_trigger",
+  "__readonly": {
+    "key": "enrollment",
+    "active": true,
+    "valid": true
+  },
+  "$schema": "https://schemas.knock.app/cli/workflow.json"
+}

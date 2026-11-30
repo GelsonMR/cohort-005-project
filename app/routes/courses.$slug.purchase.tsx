@@ -37,6 +37,7 @@ import {
   buyTeamLicence,
   isEnrolled,
 } from "~/lib/purchases.server";
+import { getNotifier } from "~/lib/notifier.server";
 
 function getCourseBySlug(slug: string) {
   return db.select().from(courses).where(eq(courses.slug, slug)).get();
@@ -236,8 +237,9 @@ export async function action({ params, request }: Route.ActionArgs) {
     : course.price;
 
   if (parsed.data.intent === "confirm-purchase") {
-    const result = buyIndividualPurchase(
+    const result = await buyIndividualPurchase(
       db,
+      getNotifier(),
       currentUserId,
       course.id,
       pppPrice,
