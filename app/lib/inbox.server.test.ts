@@ -3,6 +3,7 @@ import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { TeamMemberRole, UserRole } from "~/db/schema";
 import { canOpenInbox, requireInbox } from "./inbox.server";
+import { buyTeamLicence } from "./purchases.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -134,8 +135,10 @@ describe("which filter chips the Inbox offers", () => {
     expect(chipLabels(admin.id)).toEqual(["Refund Requests", "Discussions"]);
   });
 
+  // Seats come from owning a Team Licence that hasn't been refunded (the
+  // shared rule in notification-preferences.server.ts), not team membership.
   it("offers a Team Admin Refund Requests, Seats and Discussions", () => {
-    makeTeamAdmin(base.user.id);
+    buyTeamLicence(db, base.user.id, base.course.id, 15800, "US", 2);
 
     expect(chipLabels(base.user.id)).toEqual([
       "Refund Requests",
@@ -145,7 +148,7 @@ describe("which filter chips the Inbox offers", () => {
   });
 
   it("adds Seats for an Instructor who is also a Team Admin", () => {
-    makeTeamAdmin(base.instructor.id);
+    buyTeamLicence(db, base.instructor.id, base.course.id, 15800, "US", 2);
 
     expect(chipLabels(base.instructor.id)).toEqual([
       "Refund Requests",

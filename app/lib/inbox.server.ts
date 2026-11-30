@@ -2,11 +2,8 @@ import { data } from "react-router";
 import { and, eq } from "drizzle-orm";
 import { TeamMemberRole, UserRole, teamMembers, users } from "~/db/schema";
 import type { Db } from "~/lib/refunds.server";
-import {
-  INBOX_FILTERS,
-  PreferenceCategory,
-  type InboxFilter,
-} from "~/lib/notifications";
+import { INBOX_FILTERS, type InboxFilter } from "~/lib/notifications";
+import { receivableCategories } from "~/lib/notification-preferences.server";
 
 // ─── Inbox access ───
 // Who may open the Inbox, and which kinds of Notification it offers to filter
@@ -32,29 +29,6 @@ function isTeamAdmin(db: Db, userId: number) {
     )
     .get();
 }
-
-/** The kinds of Notification each role can receive (spec #25). */
-const ROLE_CATEGORIES: Record<UserRole, PreferenceCategory[]> = {
-  [UserRole.Student]: [
-    PreferenceCategory.RefundRequestDecisions,
-    PreferenceCategory.DiscussionReply,
-  ],
-  [UserRole.Instructor]: [
-    PreferenceCategory.Enrollment,
-    PreferenceCategory.DiscussionQuestion,
-    PreferenceCategory.DiscussionReply,
-  ],
-  [UserRole.Admin]: [
-    PreferenceCategory.OpenRefundRequest,
-    PreferenceCategory.DiscussionReply,
-  ],
-};
-
-/** A Team Admin bought a Team Licence: they hear about its Seats and refunds. */
-const TEAM_ADMIN_CATEGORIES: PreferenceCategory[] = [
-  PreferenceCategory.ClaimedSeat,
-  PreferenceCategory.RefundRequestDecisions,
-];
 
 function canUseInbox(user: User, teamAdmin: boolean) {
   return (
@@ -91,10 +65,7 @@ export function requireInbox(
     );
   }
 
-  const receivable = new Set([
-    ...ROLE_CATEGORIES[user.role],
-    ...(teamAdmin ? TEAM_ADMIN_CATEGORIES : []),
-  ]);
+  const receivable = new Set(receivableCategories(db, user));
   const filters = INBOX_FILTERS.filter((filter) =>
     filter.categories.some((category) => receivable.has(category))
   );

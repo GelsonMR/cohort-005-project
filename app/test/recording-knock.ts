@@ -1,3 +1,4 @@
+import type { PreferenceCategory } from "~/lib/notifications";
 import type {
   ArchiveMatch,
   KnockClient,
@@ -14,11 +15,19 @@ export type RecordedTrigger = KnockTrigger & {
   idempotencyKey: string;
 };
 
+export type PreferenceWrite = {
+  userId: string;
+  category: PreferenceCategory;
+  enabled: boolean;
+};
+
 export type RecordingKnock = KnockClient & {
   triggers: RecordedTrigger[];
   identified: KnockUser[];
   /** The trigger data each archive request matched on, in order. */
   archived: ArchiveMatch[];
+  /** Every preference Cadence saved, in order. Reads reflect them. */
+  preferenceWrites: PreferenceWrite[];
 };
 
 export function recordingKnock(
@@ -27,6 +36,7 @@ export function recordingKnock(
   const triggers: RecordedTrigger[] = [];
   const identified: KnockUser[] = [];
   const archived: ArchiveMatch[] = [];
+  const preferenceWrites: PreferenceWrite[] = [];
 
   function maybeFail() {
     if (options.fail) throw new Error("Knock is down (recording stand-in)");
@@ -36,6 +46,7 @@ export function recordingKnock(
     triggers,
     identified,
     archived,
+    preferenceWrites,
     async trigger(workflowKey, trigger, idempotencyKey) {
       maybeFail();
       triggers.push({ workflowKey, idempotencyKey, ...trigger });
@@ -47,6 +58,18 @@ export function recordingKnock(
     async archiveMessages(triggerData) {
       maybeFail();
       archived.push(triggerData);
+    },
+    async getPreferences(userId) {
+      maybeFail();
+      const chosen: Record<string, boolean> = {};
+      for (const write of preferenceWrites) {
+        if (write.userId === userId) chosen[write.category] = write.enabled;
+      }
+      return chosen;
+    },
+    async setPreference(userId, category, enabled) {
+      maybeFail();
+      preferenceWrites.push({ userId, category, enabled });
     },
   };
 }

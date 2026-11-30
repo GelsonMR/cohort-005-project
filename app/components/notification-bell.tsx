@@ -296,6 +296,13 @@ export function NotificationBell({
               Open inbox
             </Link>
           )}
+          <Link
+            to="/settings#notifications"
+            onClick={() => setOpen(false)}
+            className="block border-t px-4 py-2.5 text-center text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            Notification settings
+          </Link>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
