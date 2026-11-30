@@ -6,6 +6,7 @@ import { Toaster } from "sonner";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { getNotifier } from "~/lib/notifier.server";
+import { canOpenInbox } from "~/lib/inbox.server";
 import { eq, and, or, sql, desc } from "drizzle-orm";
 import { db } from "~/db";
 import {
@@ -218,6 +219,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     countryTierInfo,
     countries: COUNTRIES,
     isTeamAdmin: currentUserId ? isTeamAdmin(currentUserId) : false,
+    canOpenInbox: canOpenInbox(db, currentUserId ?? null),
     feedAccess: currentUser
       ? await getNotifier().issueFeedAccess(currentUser)
       : null,
@@ -234,6 +236,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     countries,
     isTeamAdmin: userIsTeamAdmin,
     feedAccess,
+    canOpenInbox: userCanOpenInbox,
   } = loaderData;
 
   return (
@@ -243,6 +246,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         recentCourses={recentCourses}
         isTeamAdmin={userIsTeamAdmin}
         feedAccess={feedAccess}
+        canOpenInbox={userCanOpenInbox}
       />
       <main className="flex-1 overflow-y-auto">
         <Outlet />

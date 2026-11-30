@@ -44,6 +44,7 @@ interface SidebarProps {
   recentCourses?: RecentCourse[];
   isTeamAdmin?: boolean;
   feedAccess?: FeedAccess | null;
+  canOpenInbox?: boolean;
 }
 
 interface NavItem {
@@ -121,6 +122,7 @@ export function Sidebar({
   recentCourses = [],
   isTeamAdmin = false,
   feedAccess = null,
+  canOpenInbox = false,
 }: SidebarProps) {
   const currentUserRole = currentUser?.role ?? null;
   const [isDark, setIsDark] = useState(false);
@@ -147,6 +149,7 @@ export function Sidebar({
         <NotificationBell
           key={feedAccess?.userId ?? "nobody"}
           access={feedAccess}
+          canOpenInbox={canOpenInbox}
         />
       </div>
 
