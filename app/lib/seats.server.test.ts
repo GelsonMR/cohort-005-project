@@ -98,7 +98,7 @@ describe("claimSeat", () => {
   it("can't claim a Seat that doesn't exist", async () => {
     expect(await claimSeat(db, notifier, "NOPE", learner.id, "US")).toEqual({
       ok: false,
-      error: "Coupon not found",
+      error: "Seat not found",
     });
   });
 
@@ -116,7 +116,7 @@ describe("claimSeat", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: "Coupon has already been redeemed",
+      error: "This Seat has already been claimed",
     });
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
@@ -142,7 +142,7 @@ describe("claimSeat", () => {
     expect(result).toEqual({
       ok: false,
       error:
-        "This seat can't be claimed right now. Ask the person who shared it with you.",
+        "This Seat can't be claimed right now. Ask the person who shared it with you.",
     });
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
     expect(getSeat(seats[0].id)?.redeemedByUserId).toBeNull();
@@ -166,7 +166,7 @@ describe("claimSeat", () => {
     expect(result).toEqual({
       ok: false,
       error:
-        "This seat is no longer available. Ask the person who shared it with you.",
+        "This Seat is no longer available. Ask the person who shared it with you.",
     });
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
@@ -204,7 +204,7 @@ describe("claimSeat", () => {
     expect(result).toEqual({
       ok: false,
       error:
-        "This coupon can only be redeemed from the same country as the purchaser",
+        "This Seat can only be claimed from the country its Team Licence was bought in",
     });
     expect(isEnrolled(db, learner.id, base.course.id)).toBe(false);
   });
@@ -431,5 +431,55 @@ describe("checkSeatClaim", () => {
     expect(checkSeatClaim(db, seats[0].code, learner.id, "US")?.blocker).toBe(
       "already_enrolled"
     );
+  });
+});
+
+describe("a Seat claim's idempotency keys", () => {
+  /** Claims the first Seat in a brand-new database; returns each key sent. */
+  async function claimInAFreshWorld() {
+    const freshDb = createTestDb();
+    const fresh = seedBaseData(freshDb);
+    const claimer = freshDb
+      .insert(schema.users)
+      .values({ name: "Lee", email: "lee@example.com", role: UserRole.Student })
+      .returning()
+      .get();
+    const { seats } = buyTeamLicence(
+      freshDb,
+      fresh.user.id,
+      fresh.course.id,
+      15800,
+      "US",
+      2
+    );
+    const freshKnock = recordingKnock();
+
+    await claimSeat(
+      freshDb,
+      createNotifier(freshKnock),
+      seats[0].code,
+      claimer.id,
+      "US"
+    );
+
+    return Object.fromEntries(
+      freshKnock.triggers.map((t) => [t.workflowKey, t.idempotencyKey])
+    );
+  }
+
+  it("is the same for Claimed Seat when the same claim runs again", async () => {
+    const first = await claimInAFreshWorld();
+    const second = await claimInAFreshWorld();
+
+    expect(first["seat-claimed"]).toBe("seat-1-claimed");
+    expect(second["seat-claimed"]).toBe(first["seat-claimed"]);
+  });
+
+  it("is the same for Enrollment when the same claim runs again", async () => {
+    const first = await claimInAFreshWorld();
+    const second = await claimInAFreshWorld();
+
+    expect(first.enrollment).toBe("enrollment-1-created");
+    expect(second.enrollment).toBe(first.enrollment);
   });
 });

@@ -110,16 +110,14 @@ export async function action({ request }: Route.ActionArgs) {
 
   if (parsed.data.intent === "notification-preference") {
     const { category, enabled } = parsed.data;
-    const result = await setNotificationPreference(
+    // Throws 403 for a kind they don't get, 503 when Knock couldn't save it.
+    await setNotificationPreference(
       db,
       getNotifier(),
       currentUser.id,
       category,
       enabled
     );
-    if (!result.ok) {
-      return data({ preferenceError: result.error }, { status: 400 });
-    }
     return { preferenceSaved: { category, enabled } };
   }
 
@@ -319,9 +317,6 @@ function NotificationSwitchRow({
           ? `${label} turned on.`
           : `${label} muted.`
       );
-    }
-    if ("preferenceError" in fetcher.data && fetcher.data.preferenceError) {
-      toast.error(fetcher.data.preferenceError);
     }
   }, [fetcher.state, fetcher.data, label]);
 

@@ -72,16 +72,16 @@ function groupByDay(items: FeedItem[]) {
 export default function Inbox({ loaderData }: Route.ComponentProps) {
   const { filters } = loaderData;
   const layout = useRouteLoaderData<typeof layoutLoader>("routes/layout.app");
-  const { items, metadata, after, feed } = useNotificationFeed(
-    layout?.feedAccess ?? null,
-    { pageSize: 50, toasts: false }
-  );
   const [filterKey, setFilterKey] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const navigate = useNavigate();
 
+  // A chip asks Knock for only its kinds, so older pages are filtered too.
   const filter = filters.find((f) => f.key === filterKey) ?? null;
-  const shown = filter ? items.filter((item) => matches(item, filter)) : items;
+  const { items, metadata, after, feed } = useNotificationFeed(
+    layout?.feedAccess ?? null,
+    { pageSize: 50, toasts: false, categories: filter?.categories }
+  );
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
   function select(item: FeedItem) {
@@ -133,12 +133,12 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
         </header>
 
         <div className="flex-1 overflow-y-auto">
-          {shown.length === 0 && (
+          {items.length === 0 && (
             <p className="px-5 py-16 text-center text-sm text-muted-foreground">
               Nothing here yet
             </p>
           )}
-          {groupByDay(shown).map(({ day, items: dayItems }) => (
+          {groupByDay(items).map(({ day, items: dayItems }) => (
             <div key={day}>
               <div className="sticky top-0 bg-muted/80 px-5 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur">
                 {day}
@@ -190,7 +190,10 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
         </div>
 
         <footer className="border-t px-5 py-3 text-center">
-          <Link to="/settings" className="text-sm text-primary hover:underline">
+          <Link
+            to="/settings#notifications"
+            className="text-sm text-primary hover:underline"
+          >
             Notification settings
           </Link>
         </footer>

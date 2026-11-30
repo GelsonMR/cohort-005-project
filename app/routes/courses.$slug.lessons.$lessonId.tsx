@@ -814,15 +814,12 @@ export async function action({ params, request }: Route.ActionArgs) {
         if (!parsed.success) {
           return { ok: false, error: "Enter a comment before posting." };
         }
-        await postComment(
-          { db, notifier: getNotifier() },
-          {
-            userId: currentUserId,
-            lessonId,
-            parentId: parsed.data.parentId ?? null,
-            body: parsed.data.body,
-          }
-        );
+        await postComment(db, getNotifier(), {
+          userId: currentUserId,
+          lessonId,
+          parentId: parsed.data.parentId ?? null,
+          body: parsed.data.body,
+        });
         return { ok: true };
       }
 
@@ -831,15 +828,12 @@ export async function action({ params, request }: Route.ActionArgs) {
         if (!parsed.success) {
           return { ok: false, error: "Enter a comment before saving." };
         }
-        editComment(
-          { db },
-          {
-            commentId: parsed.data.commentId,
-            lessonId,
-            userId: currentUserId,
-            body: parsed.data.body,
-          }
-        );
+        editComment(db, {
+          commentId: parsed.data.commentId,
+          lessonId,
+          userId: currentUserId,
+          body: parsed.data.body,
+        });
         return { ok: true };
       }
 
@@ -847,15 +841,12 @@ export async function action({ params, request }: Route.ActionArgs) {
       if (!parsed.success) {
         return { ok: false, error: "Could not delete that comment." };
       }
-      await deleteComment(
-        { db, notifier: getNotifier() },
-        {
-          commentId: parsed.data.commentId,
-          lessonId,
-          userId: currentUserId,
-          isStaff: access.isStaff,
-        }
-      );
+      await deleteComment(db, getNotifier(), {
+        commentId: parsed.data.commentId,
+        lessonId,
+        userId: currentUserId,
+        isStaff: access.isStaff,
+      });
       return { ok: true };
     } catch (error) {
       if (error instanceof CommentNotFoundError) {

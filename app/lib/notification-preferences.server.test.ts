@@ -5,10 +5,7 @@ import { createNotifier, type Notifier } from "./notifier.server";
 import * as schema from "~/db/schema";
 import { UserRole } from "~/db/schema";
 import { buyIndividualPurchase, buyTeamLicence } from "./purchases.server";
-import {
-  approveRefundRequest,
-  raiseRefundRequest,
-} from "./refunds.server";
+import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import {
   listNotificationSwitches,
   setNotificationPreference,
@@ -29,7 +26,11 @@ beforeEach(() => {
   base = seedBaseData(db);
   platformAdmin = db
     .insert(schema.users)
-    .values({ name: "Pat Admin", email: "pat@example.com", role: UserRole.Admin })
+    .values({
+      name: "Pat Admin",
+      email: "pat@example.com",
+      role: UserRole.Admin,
+    })
     .returning()
     .get();
 });
@@ -49,6 +50,25 @@ async function raise(purchaseId: number) {
   );
   if (!result.ok) throw new Error(result.error);
   return result.refundRequestId;
+}
+
+/** The status and message of the response an action would fail with. */
+async function rejection(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (
+      error instanceof Object &&
+      "data" in error &&
+      "init" in error &&
+      error.init instanceof Object &&
+      "status" in error.init
+    ) {
+      return { status: error.init.status, message: error.data };
+    }
+    throw error;
+  }
+  throw new Error("Expected it to throw");
 }
 
 async function categoriesFor(userId: number) {
@@ -90,7 +110,14 @@ describe("which switches a person gets", () => {
   });
 
   it("doesn't add Claimed Seat for an Individual Purchase", async () => {
-    await buyIndividualPurchase(db, notifier, base.user.id, base.course.id, 7900, "US");
+    await buyIndividualPurchase(
+      db,
+      notifier,
+      base.user.id,
+      base.course.id,
+      7900,
+      "US"
+    );
 
     expect(await categoriesFor(base.user.id)).not.toContain("claimed-seat");
   });
@@ -98,7 +125,14 @@ describe("which switches a person gets", () => {
   it("doesn't add Claimed Seat when the only Team Licence was refunded", async () => {
     const { purchase } = buySeats();
     const id = await raise(purchase.id);
-    await approveRefundRequest(db, notifier, id, platformAdmin.id, null, new Date());
+    await approveRefundRequest(
+      db,
+      notifier,
+      id,
+      platformAdmin.id,
+      null,
+      new Date()
+    );
 
     expect(await categoriesFor(base.user.id)).not.toContain("claimed-seat");
   });
@@ -112,7 +146,14 @@ describe("which switches a person gets", () => {
 
   it("adds Claimed Seat when one Team Licence was refunded but another wasn't", async () => {
     const { purchase } = buySeats();
-    await approveRefundRequest(db, notifier, await raise(purchase.id), platformAdmin.id, null, new Date());
+    await approveRefundRequest(
+      db,
+      notifier,
+      await raise(purchase.id),
+      platformAdmin.id,
+      null,
+      new Date()
+    );
     buySeats();
 
     expect(await categoriesFor(base.user.id)).toContain("claimed-seat");
@@ -131,9 +172,106 @@ describe("which switches a person gets", () => {
   });
 });
 
+describe("Refund Request decisions for buyers of any role", () => {
+  it("adds it for an Instructor who bought a course for themselves", async () => {
+    await buyIndividualPurchase(
+      db,
+      notifier,
+      base.instructor.id,
+      base.course.id,
+      7900,
+      "US"
+    );
+
+    expect(await categoriesFor(base.instructor.id)).toEqual([
+      "refund-request-decisions",
+      "enrollment",
+      "discussion-question",
+      "discussion-reply",
+    ]);
+  });
+
+  it("adds it for a Platform Admin who bought a course for themselves", async () => {
+    await buyIndividualPurchase(
+      db,
+      notifier,
+      platformAdmin.id,
+      base.course.id,
+      7900,
+      "US"
+    );
+
+    expect(await categoriesFor(platformAdmin.id)).toEqual([
+      "refund-request-decisions",
+      "open-refund-request",
+      "discussion-reply",
+    ]);
+  });
+
+  it("drops it once that Purchase was refunded", async () => {
+    const result = await buyIndividualPurchase(
+      db,
+      notifier,
+      base.instructor.id,
+      base.course.id,
+      7900,
+      "US"
+    );
+    if (!result.ok) throw new Error(result.reason);
+    const raised = await raiseRefundRequest(
+      db,
+      notifier,
+      result.purchase.id,
+      base.instructor.id,
+      "No.",
+      new Date()
+    );
+    if (!raised.ok) throw new Error(raised.error);
+    await approveRefundRequest(
+      db,
+      notifier,
+      raised.refundRequestId,
+      platformAdmin.id,
+      null,
+      new Date()
+    );
+
+    expect(await categoriesFor(base.instructor.id)).not.toContain(
+      "refund-request-decisions"
+    );
+  });
+
+  it("keeps it while that Purchase has an Open Refund Request", async () => {
+    const result = await buyIndividualPurchase(
+      db,
+      notifier,
+      base.instructor.id,
+      base.course.id,
+      7900,
+      "US"
+    );
+    if (!result.ok) throw new Error(result.reason);
+    const raised = await raiseRefundRequest(
+      db,
+      notifier,
+      result.purchase.id,
+      base.instructor.id,
+      "No.",
+      new Date()
+    );
+    if (!raised.ok) throw new Error(raised.error);
+
+    expect(await categoriesFor(base.instructor.id)).toContain(
+      "refund-request-decisions"
+    );
+  });
+});
+
 describe("whether each switch is on", () => {
   it("starts with everything on except Enrollment", async () => {
-    expect(await listNotificationSwitches(db, notifier, base.instructor.id)).toEqual([
+    expect(
+      await listNotificationSwitches(db, notifier, base.instructor.id)
+    ).toEqual([
       { category: "enrollment", enabled: false },
       { category: "discussion-question", enabled: true },
       { category: "discussion-reply", enabled: true },
@@ -141,10 +279,24 @@ describe("whether each switch is on", () => {
   });
 
   it("shows what the person chose in Knock", async () => {
-    await setNotificationPreference(db, notifier, base.instructor.id, "enrollment", true);
-    await setNotificationPreference(db, notifier, base.instructor.id, "discussion-reply", false);
+    await setNotificationPreference(
+      db,
+      notifier,
+      base.instructor.id,
+      "enrollment",
+      true
+    );
+    await setNotificationPreference(
+      db,
+      notifier,
+      base.instructor.id,
+      "discussion-reply",
+      false
+    );
 
-    expect(await listNotificationSwitches(db, notifier, base.instructor.id)).toEqual([
+    expect(
+      await listNotificationSwitches(db, notifier, base.instructor.id)
+    ).toEqual([
       { category: "enrollment", enabled: true },
       { category: "discussion-question", enabled: true },
       { category: "discussion-reply", enabled: false },
@@ -152,9 +304,17 @@ describe("whether each switch is on", () => {
   });
 
   it("keeps one person's choices away from another's", async () => {
-    await setNotificationPreference(db, notifier, base.user.id, "discussion-reply", false);
+    await setNotificationPreference(
+      db,
+      notifier,
+      base.user.id,
+      "discussion-reply",
+      false
+    );
 
-    expect(await listNotificationSwitches(db, notifier, platformAdmin.id)).toContainEqual({
+    expect(
+      await listNotificationSwitches(db, notifier, platformAdmin.id)
+    ).toContainEqual({
       category: "discussion-reply",
       enabled: true,
     });
@@ -178,7 +338,7 @@ describe("whether each switch is on", () => {
 
 describe("flipping a switch", () => {
   it("saves the person's choice for that kind in Knock", async () => {
-    const result = await setNotificationPreference(
+    await setNotificationPreference(
       db,
       notifier,
       base.user.id,
@@ -186,7 +346,6 @@ describe("flipping a switch", () => {
       false
     );
 
-    expect(result).toEqual({ ok: true });
     expect(knock.preferenceWrites).toEqual([
       {
         userId: String(base.user.id),
@@ -197,17 +356,19 @@ describe("flipping a switch", () => {
   });
 
   it("refuses a kind the person doesn't get, and doesn't touch Knock", async () => {
-    const result = await setNotificationPreference(
-      db,
-      notifier,
-      base.user.id,
-      "enrollment",
-      true
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: "You don't get that kind of Notification.",
+    expect(
+      await rejection(
+        setNotificationPreference(
+          db,
+          notifier,
+          base.user.id,
+          "enrollment",
+          true
+        )
+      )
+    ).toEqual({
+      status: 403,
+      message: "You don't get that kind of Notification.",
     });
     expect(knock.preferenceWrites).toEqual([]);
   });
@@ -218,17 +379,19 @@ describe("flipping a switch", () => {
       log: (message) => logged.push(message),
     });
 
-    const result = await setNotificationPreference(
-      db,
-      failing,
-      base.user.id,
-      "discussion-reply",
-      false
-    );
-
-    expect(result).toEqual({
-      ok: false,
-      error: "Couldn't save that. Please try again.",
+    expect(
+      await rejection(
+        setNotificationPreference(
+          db,
+          failing,
+          base.user.id,
+          "discussion-reply",
+          false
+        )
+      )
+    ).toEqual({
+      status: 503,
+      message: "Couldn't save that. Please try again.",
     });
     expect(logged).toEqual([
       `Knock: could not save discussion-reply preference for user ${base.user.id}`,

@@ -1,18 +1,15 @@
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import type { Db } from "~/db/types";
 import { comments, courses, lessons, modules, users } from "~/db/schema";
 import { eq } from "drizzle-orm";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
 import type { Notifier } from "~/lib/notifier.server";
 import { NotificationType } from "~/lib/notifications";
 
-type Db = BetterSQLite3Database<typeof schema>;
-
-/**
- * What the Discussion rules depend on. Passed in so tests can use the
- * in-memory database and a recording stand-in for Knock.
- */
-export type DiscussionDeps = { db: Db; notifier: Notifier };
+// ─── Discussions ───
+// Discussion Questions and Discussion Replies on a lesson. Every function takes
+// the database first (and the Notifier second when it sends), so tests can hand
+// in an in-memory one and a recording stand-in for Knock. Uses positional
+// parameters (project convention).
 
 function getComment(db: Db, commentId: number) {
   return db.select().from(comments).where(eq(comments.id, commentId)).get();
@@ -33,7 +30,8 @@ function assertValidBody(body: string) {
 
 /** Posts a Discussion Question (no parent) or a Discussion Reply. */
 export async function postComment(
-  { db, notifier }: DiscussionDeps,
+  db: Db,
+  notifier: Notifier,
   input: {
     userId: number;
     lessonId: number;
@@ -76,7 +74,7 @@ export async function postComment(
     .returning()
     .get();
 
-  await notifyOfComment({ db, notifier }, comment);
+  await notifyOfComment(db, notifier, comment);
   return comment;
 }
 
@@ -86,10 +84,7 @@ type Comment = typeof comments.$inferSelect;
  * A Discussion Question tells the course's Instructor; a Discussion Reply
  * tells only the question's author. Whoever wrote it is never told.
  */
-async function notifyOfComment(
-  { db, notifier }: DiscussionDeps,
-  comment: Comment
-) {
+async function notifyOfComment(db: Db, notifier: Notifier, comment: Comment) {
   const place = db
     .select({
       lessonTitle: lessons.title,
@@ -169,7 +164,7 @@ function getCommentOnLesson(db: Db, commentId: number, lessonId: number) {
 
 /** Only the author may edit, and only while the comment is not deleted. */
 export function editComment(
-  { db }: Pick<DiscussionDeps, "db">,
+  db: Db,
   input: { commentId: number; lessonId: number; userId: number; body: string }
 ) {
   const trimmed = assertValidBody(input.body);
@@ -196,7 +191,8 @@ export function editComment(
  * about a deleted question's replies stay.
  */
 export async function deleteComment(
-  { db, notifier }: DiscussionDeps,
+  db: Db,
+  notifier: Notifier,
   input: {
     commentId: number;
     lessonId: number;

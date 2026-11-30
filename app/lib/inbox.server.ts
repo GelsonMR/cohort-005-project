@@ -1,7 +1,8 @@
 import { data } from "react-router";
-import { and, eq } from "drizzle-orm";
-import { TeamMemberRole, UserRole, teamMembers, users } from "~/db/schema";
-import type { Db } from "~/lib/refunds.server";
+import { eq } from "drizzle-orm";
+import { UserRole, users } from "~/db/schema";
+import { isTeamAdmin } from "~/lib/purchases.server";
+import type { Db } from "~/db/types";
 import { INBOX_FILTERS, type InboxFilter } from "~/lib/notifications";
 import { receivableCategories } from "~/lib/notification-preferences.server";
 
@@ -15,19 +16,6 @@ type User = typeof users.$inferSelect;
 function getUser(db: Db, userId: number | null) {
   if (!userId) return undefined;
   return db.select().from(users).where(eq(users.id, userId)).get();
-}
-
-function isTeamAdmin(db: Db, userId: number) {
-  return !!db
-    .select({ id: teamMembers.id })
-    .from(teamMembers)
-    .where(
-      and(
-        eq(teamMembers.userId, userId),
-        eq(teamMembers.role, TeamMemberRole.Admin)
-      )
-    )
-    .get();
 }
 
 function canUseInbox(user: User, teamAdmin: boolean) {

@@ -8,9 +8,9 @@ import {
   teamMembers,
   teams,
   TeamMemberRole,
-  users,
 } from "~/db/schema";
-import type { Db } from "~/lib/refunds.server";
+import type { Db, Queryable } from "~/db/types";
+import { findPerson } from "~/lib/people.server";
 import { NotificationType } from "~/lib/notifications";
 import type { Notifier } from "~/lib/notifier.server";
 
@@ -20,9 +20,6 @@ import type { Notifier } from "~/lib/notifier.server";
 //
 // Every function takes the database first, so tests can hand in an in-memory
 // one. Uses positional parameters (project convention).
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-type Queryable = Db | Tx;
 
 type Purchase = typeof purchases.$inferSelect;
 type Enrollment = typeof enrollments.$inferSelect;
@@ -40,6 +37,19 @@ export function isEnrolled(
     .where(
       and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
     )
+    .get();
+}
+
+/**
+ * Whether this person is a Team Admin: they bought a Team Licence, even one
+ * that has since been refunded. The one rule for who counts as a Team Admin.
+ */
+export function isTeamAdmin(db: Queryable, userId: number): boolean {
+  return !!db
+    .select({ id: purchases.id })
+    .from(purchases)
+    .innerJoin(coupons, eq(coupons.purchaseId, purchases.id))
+    .where(eq(purchases.userId, userId))
     .get();
 }
 
@@ -93,11 +103,7 @@ export async function notifyInstructor(
   notifier: Notifier,
   enrollment: Enrollment
 ) {
-  const student = db
-    .select({ id: users.id, name: users.name, role: users.role })
-    .from(users)
-    .where(eq(users.id, enrollment.userId))
-    .get();
+  const student = findPerson(db, enrollment.userId);
   const course = db
     .select({
       id: courses.id,
@@ -108,11 +114,7 @@ export async function notifyInstructor(
     .where(eq(courses.id, enrollment.courseId))
     .get();
   if (!student || !course) return;
-  const instructor = db
-    .select({ id: users.id, name: users.name, role: users.role })
-    .from(users)
-    .where(eq(users.id, course.instructorId))
-    .get();
+  const instructor = findPerson(db, course.instructorId);
   if (!instructor) return;
 
   await notifier.send({

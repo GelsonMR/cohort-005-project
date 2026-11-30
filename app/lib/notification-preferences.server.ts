@@ -1,3 +1,4 @@
+import { data } from "react-router";
 import { and, eq, exists, notExists } from "drizzle-orm";
 import {
   coupons,
@@ -9,7 +10,7 @@ import {
 } from "~/db/schema";
 import { PreferenceCategory } from "~/lib/notifications";
 import type { Notifier } from "~/lib/notifier.server";
-import type { Db } from "~/lib/refunds.server";
+import type { Db } from "~/db/types";
 
 // ─── Notification Preferences ───
 // Which kinds of Notification a person can mute, and muting them. Knock holds
@@ -30,37 +31,45 @@ function findPerson(db: Db, userId: number): Person {
 }
 
 /**
- * Whether this person bought a Team Licence that still stands: one without an
- * Approved Refund Request. An Open Refund Request doesn't count as refunded.
+ * Whether this person made a Purchase that still stands: one without an
+ * Approved Refund Request, so they can still ask for a refund on it or are
+ * waiting on a decision. An Open Refund Request doesn't count as refunded.
+ * With `teamLicence`, only a Team Licence counts.
  */
-function ownsUnrefundedTeamLicence(db: Db, userId: number): boolean {
-  const licence = db
+function ownsUnrefundedPurchase(
+  db: Db,
+  userId: number,
+  { teamLicence = false }: { teamLicence?: boolean } = {}
+): boolean {
+  const isTeamLicence = exists(
+    db
+      .select({ id: coupons.id })
+      .from(coupons)
+      .where(eq(coupons.purchaseId, purchases.id))
+  );
+  const notRefunded = notExists(
+    db
+      .select({ id: refunds.id })
+      .from(refunds)
+      .where(
+        and(
+          eq(refunds.purchaseId, purchases.id),
+          eq(refunds.status, RefundStatus.Approved)
+        )
+      )
+  );
+  const purchase = db
     .select({ id: purchases.id })
     .from(purchases)
     .where(
       and(
         eq(purchases.userId, userId),
-        exists(
-          db
-            .select({ id: coupons.id })
-            .from(coupons)
-            .where(eq(coupons.purchaseId, purchases.id))
-        ),
-        notExists(
-          db
-            .select({ id: refunds.id })
-            .from(refunds)
-            .where(
-              and(
-                eq(refunds.purchaseId, purchases.id),
-                eq(refunds.status, RefundStatus.Approved)
-              )
-            )
-        )
+        notRefunded,
+        teamLicence ? isTeamLicence : undefined
       )
     )
     .get();
-  return licence !== undefined;
+  return purchase !== undefined;
 }
 
 /** The kinds of Notification each role can get (spec #25). */
@@ -80,9 +89,13 @@ const ROLE_CATEGORIES: Record<UserRole, PreferenceCategory[]> = {
   ],
 };
 
+/** Whoever made a Purchase that still stands hears its decisions, whatever their role. */
+const PURCHASE_CATEGORIES: PreferenceCategory[] = [
+  PreferenceCategory.RefundRequestDecisions,
+];
+
 /** Whoever owns a Team Licence that still stands hears about it, whatever their role. */
 const TEAM_LICENCE_CATEGORIES: PreferenceCategory[] = [
-  PreferenceCategory.RefundRequestDecisions,
   PreferenceCategory.ClaimedSeat,
 ];
 
@@ -96,7 +109,10 @@ export function receivableCategories(
   person: Pick<Person, "id" | "role">
 ): PreferenceCategory[] {
   const receivable = new Set(ROLE_CATEGORIES[person.role]);
-  if (ownsUnrefundedTeamLicence(db, person.id)) {
+  if (ownsUnrefundedPurchase(db, person.id)) {
+    for (const category of PURCHASE_CATEGORIES) receivable.add(category);
+  }
+  if (ownsUnrefundedPurchase(db, person.id, { teamLicence: true })) {
     for (const category of TEAM_LICENCE_CATEGORIES) receivable.add(category);
   }
   return Object.values(PreferenceCategory).filter((category) =>
@@ -118,22 +134,23 @@ export async function listNotificationSwitches(
   }));
 }
 
-export type SetPreferenceResult = { ok: true } | { ok: false; error: string };
-
-/** Mutes or unmutes one kind of Notification the person can get. */
+/**
+ * Mutes or unmutes one kind of Notification the person can get. Throws 403
+ * for a kind they don't get, and 503 when Knock couldn't save it.
+ */
 export async function setNotificationPreference(
   db: Db,
   notifier: Notifier,
   userId: number,
   category: PreferenceCategory,
   enabled: boolean
-): Promise<SetPreferenceResult> {
+): Promise<void> {
   const person = findPerson(db, userId);
   if (!receivableCategories(db, person).includes(category)) {
-    return { ok: false, error: "You don't get that kind of Notification." };
+    throw data("You don't get that kind of Notification.", { status: 403 });
   }
   const saved = await notifier.setPreference(person, category, enabled);
-  return saved
-    ? { ok: true }
-    : { ok: false, error: "Couldn't save that. Please try again." };
+  if (!saved) {
+    throw data("Couldn't save that. Please try again.", { status: 503 });
+  }
 }
