@@ -23,12 +23,18 @@ type FeedState = {
   metadata: FeedMetadata;
   /** Knock's cursor for the next page, or null on the last one. */
   after: string | null;
+  /** True until the first page of the current feed has arrived. */
+  loading: boolean;
+  /** Whose Notifications these are, so another user's never show. */
+  ownerId: string | null;
 };
 
 const EMPTY: FeedState = {
   items: [],
   metadata: { total_count: 0, unread_count: 0, unseen_count: 0 },
   after: null,
+  loading: false,
+  ownerId: null,
 };
 
 type ItemData = { url?: unknown; quote?: unknown };
@@ -150,13 +156,30 @@ export function useNotificationFeed(
     });
     setFeed(feed);
 
-    const unsubscribe = feed.store.subscribe((next) =>
+    // Until the first page arrives, keep showing what was there (dimmed) for
+    // the same user, so changing a chip doesn't flash an empty list. A new
+    // user starts from nothing.
+    setState((previous) =>
+      previous.ownerId === userId
+        ? { ...previous, loading: true }
+        : { ...EMPTY, ownerId: userId, loading: true }
+    );
+    let firstPageArrived = false;
+    let disposed = false;
+    const showStore = () => {
+      const next = feed.store.getState();
       setState({
         items: next.items,
         metadata: next.metadata,
         after: next.pageInfo.after,
-      })
-    );
+        loading: false,
+        ownerId: userId,
+      });
+    };
+
+    const unsubscribe = feed.store.subscribe(() => {
+      if (firstPageArrived) showStore();
+    });
 
     feed.on("items.received.realtime", ({ items }: FeedEventPayload) => {
       if (!toasts) return;
@@ -178,20 +201,28 @@ export function useNotificationFeed(
     });
 
     feed.listenForUpdates();
-    void feed.fetch();
+    // A failed fetch also ends loading, so the empty state can show.
+    void feed.fetch().finally(() => {
+      if (disposed) return;
+      firstPageArrived = true;
+      showStore();
+    });
 
     return () => {
+      disposed = true;
       unsubscribe();
       feed.dispose();
       knock.teardown();
       setFeed(null);
-      setState(EMPTY);
     };
     // A new user or filter means a new feed. A new token for the same user
     // does not.
   }, [userId, publicApiKey, feedChannelId, pageSize, toasts, categoryKey]);
 
-  return { ...state, feed };
+  // No user, or a different one than these Notifications belong to: show
+  // nothing rather than someone else's Feed.
+  const current = userId && state.ownerId === userId ? state : EMPTY;
+  return { ...current, feed };
 }
 
 export function NotificationBell({
@@ -202,7 +233,7 @@ export function NotificationBell({
   /** Instructors, Platform Admins and Team Admins get "Open inbox". */
   canOpenInbox?: boolean;
 }) {
-  const { items, metadata, feed } = useNotificationFeed(access);
+  const { items, metadata, feed, loading } = useNotificationFeed(access);
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -259,7 +290,7 @@ export function NotificationBell({
             </button>
           </div>
           <ul className="max-h-[70vh] divide-y overflow-y-auto">
-            {items.length === 0 && (
+            {!loading && items.length === 0 && (
               <li className="px-4 py-8 text-center text-sm text-muted-foreground">
                 You're all caught up
               </li>

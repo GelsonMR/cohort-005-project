@@ -97,7 +97,7 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
 
   // A chip asks Knock for only its kinds, so older pages are filtered too.
   const filter = filters.find((f) => f.key === filterKey) ?? null;
-  const { items, metadata, after, feed } = useNotificationFeed(
+  const { items, metadata, after, feed, loading } = useNotificationFeed(
     layout?.feedAccess ?? null,
     { pageSize: 50, toasts: false, categories: filter?.categories }
   );
@@ -141,7 +141,8 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
             <button
               type="button"
               className="text-xs text-primary hover:underline disabled:opacity-40 disabled:hover:no-underline"
-              disabled={!feed || metadata.unread_count === 0}
+              // While a chip loads, the counts still belong to the last one.
+              disabled={!feed || loading || metadata.unread_count === 0}
               onClick={markAll}
             >
               Mark all as read
@@ -190,8 +191,14 @@ export default function Inbox({ loaderData }: Route.ComponentProps) {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto">
-          {items.length === 0 && (
+        <div
+          aria-busy={loading}
+          className={cn(
+            "flex-1 overflow-y-auto transition-opacity",
+            loading && "pointer-events-none opacity-50"
+          )}
+        >
+          {!loading && items.length === 0 && (
             <p className="px-5 py-16 text-center text-sm text-muted-foreground">
               Nothing here yet
             </p>
