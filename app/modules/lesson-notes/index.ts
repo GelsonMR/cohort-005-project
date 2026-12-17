@@ -15,7 +15,6 @@ export function describeNoteStatus({
   isSaving: boolean;
   error?: string;
   updatedAt?: string;
-  /** Defaults to the current time; tests pin it. */
   now?: number;
 }): NoteStatus {
   if (isSaving) return { tone: "muted", text: "Saving..." };

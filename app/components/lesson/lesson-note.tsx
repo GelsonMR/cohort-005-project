@@ -1,8 +1,8 @@
-import type { Route } from "../../routes/+types/courses.$slug.lessons.$lessonId";
 import { useFetcher } from "react-router";
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { NotebookPen } from "lucide-react";
+import type { PlainText } from "~/lib/text";
 import { describeNoteStatus, type NoteStatus } from "~/modules/lesson-notes";
 
 const HEADING_ID = "lesson-note-heading";
@@ -11,7 +11,7 @@ const HEADING_ID = "lesson-note-heading";
 export function LessonNote({
   note,
 }: {
-  note: Route.ComponentProps["loaderData"]["note"];
+  note: { body: PlainText; updatedAt: string } | null;
 }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const isSaving = fetcher.state !== "idle";
