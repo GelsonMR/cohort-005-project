@@ -7,7 +7,7 @@
 // oversized file before the commit does.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 
 const MAX_TOKENS = 5000;
 const BYTES_PER_TOKEN = 4;
@@ -30,13 +30,17 @@ const changedFiles = () => {
   return [
     ...git("diff", "--name-only", "--diff-filter=d", base),
     ...git("ls-files", "--others", "--exclude-standard"),
-  ].filter((file) => existsSync(file));
+  ];
 };
 
 const args = process.argv.slice(2);
 const files = args.includes("--changed") ? changedFiles() : args;
 
+// Deleted files and links to folders (.claude/skills) have nothing to read.
+const isFile = (file) => existsSync(file) && statSync(file).isFile();
+
 const oversized = files
+  .filter(isFile)
   .map((file) => file.replaceAll("\\", "/").replace(`${process.cwd()}/`, ""))
   .filter((file) => !IGNORED.some((pattern) => pattern.test(file)))
   .map((file) => ({ file, contents: readFileSync(file) }))
