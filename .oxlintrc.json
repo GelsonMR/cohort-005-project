@@ -90,6 +90,24 @@
   },
   "overrides": [
     {
+      // A shared component declares its own props. A route's generated
+      // types tie it to one loader's shape.
+      "files": ["app/components/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/+types/*"],
+                "message": "A shared component declares its own props instead of reading a route's generated types."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "app/routes/**",
         "app/root.tsx",
