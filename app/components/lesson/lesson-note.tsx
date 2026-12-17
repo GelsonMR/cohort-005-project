@@ -22,7 +22,7 @@ export function LessonNote({
   });
 
   return (
-    <section aria-labelledby={HEADING_ID} className="mt-4 border-t pt-4">
+    <section aria-labelledby={HEADING_ID}>
       <fetcher.Form method="post" className="space-y-2">
         <input type="hidden" name="intent" value="save-note" />
         <div className="flex items-center justify-between gap-3">

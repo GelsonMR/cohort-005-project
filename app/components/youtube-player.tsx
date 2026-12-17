@@ -225,7 +225,7 @@ export function YouTubePlayer({
             Invalid or unsupported video URL
           </p>
         </div>
-        {children}
+        <PlayerFooter>{children}</PlayerFooter>
       </div>
     );
   }
@@ -272,7 +272,12 @@ export function YouTubePlayer({
           </label>
         </div>
       )}
-      {children}
+      <PlayerFooter>{children}</PlayerFooter>
     </div>
   );
+}
+
+function PlayerFooter({ children }: { children?: ReactNode }) {
+  if (!children) return null;
+  return <div className="mt-4 border-t pt-4">{children}</div>;
 }
