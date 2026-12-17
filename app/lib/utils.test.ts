@@ -24,6 +24,15 @@ describe("formatRelativeTime", () => {
   it("returns an empty string for a date it cannot read", () => {
     expect(formatRelativeTime("not a date")).toBe("");
   });
+
+  it("measures from the clock it is given", () => {
+    expect(
+      formatRelativeTime(
+        "2027-02-18T11:55:00Z",
+        Date.parse("2027-02-18T13:55:00Z")
+      )
+    ).toBe("2h ago");
+  });
 });
 
 describe("daysSince", () => {
