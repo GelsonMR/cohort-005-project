@@ -7,14 +7,19 @@ import {
   quizAnswers,
 } from "~/db/schema";
 import { and, desc, eq } from "drizzle-orm";
+import type { Db } from "~/lib/notes.server";
 
 export function getQuizByLessonId(lessonId: number) {
   return db.select().from(quizzes).where(eq(quizzes.lessonId, lessonId)).get();
 }
 
 /** Scoped to the lesson so a quiz elsewhere can't be reached through it. */
-export function getQuizInLesson(quizId: number, lessonId: number) {
-  return db
+export function getQuizInLesson(
+  database: Db,
+  quizId: number,
+  lessonId: number
+) {
+  return database
     .select()
     .from(quizzes)
     .where(and(eq(quizzes.id, quizId), eq(quizzes.lessonId, lessonId)))

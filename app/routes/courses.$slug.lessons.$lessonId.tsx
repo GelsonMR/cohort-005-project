@@ -455,7 +455,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     if (isNaN(quizId)) {
       throw data("Invalid quiz ID", { status: 400 });
     }
-    const quiz = getQuizInLesson(quizId, lessonId);
+    const quiz = getQuizInLesson(db, quizId, lessonId);
     if (!quiz) {
       throw data("Quiz not found", { status: 404 });
     }
