@@ -1,4 +1,10 @@
-import { useEffect, useRef, useCallback, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useCallback,
+  useState,
+  type ReactNode,
+} from "react";
 
 declare global {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- augmenting Window needs an interface
@@ -18,6 +24,8 @@ type YouTubePlayerProps = {
   trackingEnabled: boolean;
   autoplay?: boolean;
   onToggleAutoplay?: () => void;
+  /** Rendered along the bottom of the player, below its own controls. */
+  children?: ReactNode;
 };
 
 function extractVideoId(url: string): string | null {
@@ -72,6 +80,7 @@ export function YouTubePlayer({
   trackingEnabled,
   autoplay = false,
   onToggleAutoplay,
+  children,
 }: YouTubePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YT.Player | null>(null);
@@ -210,10 +219,13 @@ export function YouTubePlayer({
 
   if (!videoId) {
     return (
-      <div className="mb-8 flex aspect-video items-center justify-center rounded-lg bg-muted">
-        <p className="text-muted-foreground">
-          Invalid or unsupported video URL
-        </p>
+      <div className="mb-8">
+        <div className="flex aspect-video items-center justify-center rounded-lg bg-muted">
+          <p className="text-muted-foreground">
+            Invalid or unsupported video URL
+          </p>
+        </div>
+        {children}
       </div>
     );
   }
@@ -260,6 +272,7 @@ export function YouTubePlayer({
           </label>
         </div>
       )}
+      {children}
     </div>
   );
 }
