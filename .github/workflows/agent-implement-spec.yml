@@ -306,6 +306,22 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Cache the browser tool's Chrome
+        # Keyed on the pinned version below: bump both together.
+        uses: actions/cache@v4
+        with:
+          path: ~/.agent-browser/browsers
+          key: agent-browser-0.45.1-${{ runner.os }}
+
+      - name: Install the browser tool
+        # The agent checks its work in a real browser
+        # (docs/agents/agent-browser.md). Installed here, so the agent does
+        # not spend its own turns downloading it. Chrome comes from the cache
+        # above when it hits.
+        run: |
+          npm install -g agent-browser@0.45.1
+          agent-browser install
+
       - name: Decompose the spec into a queue
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -411,6 +427,22 @@ jobs:
 
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
+
+      - name: Cache the browser tool's Chrome
+        # Keyed on the pinned version below: bump both together.
+        uses: actions/cache@v4
+        with:
+          path: ~/.agent-browser/browsers
+          key: agent-browser-0.45.1-${{ runner.os }}
+
+      - name: Install the browser tool
+        # The agent checks its work in a real browser
+        # (docs/agents/agent-browser.md). Installed here, so the agent does
+        # not spend its own turns downloading it. Chrome comes from the cache
+        # above when it hits.
+        run: |
+          npm install -g agent-browser@0.45.1
+          agent-browser install
 
       - name: Migrate and seed the database
         run: |

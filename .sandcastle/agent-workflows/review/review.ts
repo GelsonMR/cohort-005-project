@@ -27,6 +27,9 @@ const result = await runWithExtraction({
   },
   output: sandcastle.Output.object({ tag: "comments", schema: reviewSchema }),
   extractionPrompt: extractionPrompt("comments", reviewSchema),
+  // The review ends holding its findings: a second pass would only re-read
+  // the whole session to print them.
+  singlePass: true,
 });
 
 const git = (...args: string[]): string =>

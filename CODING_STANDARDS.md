@@ -44,7 +44,18 @@ change to how the module stores its data leaves its tests alone.
 
 ## Keep files under 5000 tokens
 
-Keep every file under 5000 tokens.
+Keep every file under 5000 tokens. The pre-commit hook rejects a changed file
+over the limit, so editing one means splitting it first.
+
+That split is in scope for any ticket, however small. It lands in its own
+commits, before the change the ticket asked for, so the reviewer reads the move
+and the change separately:
+
+1. A commit that only moves code: same behaviour, new files.
+2. A commit that fits the moved code to its new home. A module gets `lib/`,
+   `tests/` and `db` passed in (see
+   [app/modules/README.md](./app/modules/README.md)); a shared component
+   declares its own props.
 
 ## Wrap related writes in a transaction
 

@@ -7,6 +7,8 @@ built for exactly this — one command per action, an answer on stdout.
 
 ## Once, per machine
 
+The factory workflows install it before the agent starts. On your own machine:
+
 ```bash
 npm install -g agent-browser
 agent-browser install
@@ -51,6 +53,46 @@ change you are reporting on trust.
 
 Screenshots are PR evidence: a before and an after for a change that shows in
 the UI.
+
+## Acting as someone
+
+The app reads the current user from the session. Switch it with a POST from
+the page, then reload:
+
+```bash
+agent-browser eval "fetch('/api/switch-user',{method:'POST',body:new URLSearchParams({userId:'5'})}).then(r=>r.status)"
+```
+
+The seed (`npm run db:seed`) makes these users, in this order:
+
+| id  | Who                                    | Role       | Enrolled in                              |
+| --- | -------------------------------------- | ---------- | ---------------------------------------- |
+| 1   | Alex Rivera                            | admin      | none                                     |
+| 2–4 | Sarah Chen, Marcus Johnson, Priya Nair | instructor | none                                     |
+| 5   | Emma Wilson                            | student    | both courses                             |
+| 6   | James Park                             | student    | `introduction-to-typescript` (completed) |
+| 7   | Olivia Martinez                        | student    | both courses                             |
+| 8   | Liam Thompson                          | student    | `building-rest-apis-with-nodejs`         |
+| 9   | Sophia Davis                           | student    | `introduction-to-typescript`             |
+| 10  | Bossy McBossface                       | student    | none                                     |
+
+So a student who sees a lesson of `building-rest-apis-with-nodejs` is 5, and
+one who meets its paywall is 6.
+
+The DevUI panel sits over the bottom-right corner of every page and can cover
+a button you need. Minimise it with the chevron at its top right.
+
+## Wait for the page, not the clock
+
+Wait for what you expect to see, never a fixed `sleep`:
+
+```bash
+agent-browser wait --text "<text you expect>"
+agent-browser wait '<css selector>'
+```
+
+For the dev server, poll until it answers:
+`until curl -sf localhost:5173 >/dev/null; do sleep 1; done`.
 
 ## Two things that will bite you
 
