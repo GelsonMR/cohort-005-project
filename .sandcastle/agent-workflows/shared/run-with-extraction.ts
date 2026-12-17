@@ -18,6 +18,13 @@ export type RunWithExtractionOptions<T> = Omit<RunOptions, "output"> & {
    * Default: `2` (three attempts total). Ignored when the agent can't resume.
    */
   readonly maxRetries?: number;
+  /**
+   * Ask for the structured output at the end of the work, in the same
+   * session, rather than in a second pass. Saves a turn over the whole
+   * context; suits a run whose answer it already holds in full (a review's
+   * findings). Default: `false`.
+   */
+  readonly singlePass?: boolean;
 };
 
 // Two passes over one session. The first run does the work with the whole
@@ -30,17 +37,19 @@ export async function runWithExtraction<T>(
     output,
     extractionPrompt,
     maxRetries = 2,
+    singlePass = false,
     ...produceOptions
   } = options;
 
   // Agents that can't resume a session (a custom provider with no session
   // storage; every built-in agent can) get no second pass and no retries, so
   // they emit the structured output at the end of the work itself.
-  if (!produceOptions.agent.sessionStorage) {
+  const canResume = Boolean(produceOptions.agent.sessionStorage);
+  if (singlePass || !canResume) {
     return run({
       ...produceOptions,
       ...appendToPrompt(produceOptions, extractionPrompt),
-      output: { ...output, maxRetries: 0 },
+      output: { ...output, maxRetries: canResume ? maxRetries : 0 },
     });
   }
 
