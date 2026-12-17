@@ -1,8 +1,13 @@
 // Fails when a file is too big for an agent to read and edit in one go.
 // Tokens are estimated as bytes / 4, which is close enough for code.
 // Usage: node scripts/check-file-tokens.js <file>...
+//        node scripts/check-file-tokens.js --changed
+// --changed checks every file changed since the merge base with origin/main
+// (BASE overrides it), untracked files included, so `npm run check` finds an
+// oversized file before the commit does.
 
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 
 const MAX_TOKENS = 5000;
 const BYTES_PER_TOKEN = 4;
@@ -17,8 +22,21 @@ const IGNORED = [
 
 const isBinary = (contents) => contents.subarray(0, 8000).includes(0);
 
-const oversized = process.argv
-  .slice(2)
+const git = (...args) =>
+  execFileSync("git", args, { encoding: "utf8" }).split("\n").filter(Boolean);
+
+const changedFiles = () => {
+  const base = git("merge-base", process.env.BASE ?? "origin/main", "HEAD")[0];
+  return [
+    ...git("diff", "--name-only", "--diff-filter=d", base),
+    ...git("ls-files", "--others", "--exclude-standard"),
+  ].filter((file) => existsSync(file));
+};
+
+const args = process.argv.slice(2);
+const files = args.includes("--changed") ? changedFiles() : args;
+
+const oversized = files
   .map((file) => file.replaceAll("\\", "/").replace(`${process.cwd()}/`, ""))
   .filter((file) => !IGNORED.some((pattern) => pattern.test(file)))
   .map((file) => ({ file, contents: readFileSync(file) }))
@@ -36,7 +54,9 @@ if (oversized.length > 0) {
   }
   console.error(`
 Split each file before you commit. Do not delete code or squash it onto fewer
-lines to get under the limit.
+lines to get under the limit. The split is in scope for any ticket: commit it on
+its own, before your change, as CODING_STANDARDS.md ("Keep files under 5000
+tokens") says.
 
 How to split:
 - Find the seams. Look for groups of functions, components, or tests that
