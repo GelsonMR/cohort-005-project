@@ -163,6 +163,14 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Install the browser tool
+        # The agent checks its work in a real browser
+        # (docs/agents/agent-browser.md). Installed here, so the agent does
+        # not spend its own turns downloading it.
+        run: |
+          npm install -g agent-browser
+          agent-browser install
+
       - name: Migrate and seed the database
         # The pre-commit hook runs on every commit the agent makes, and the
         # repo's checks need a database.

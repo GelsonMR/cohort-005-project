@@ -162,6 +162,15 @@ jobs:
         if: steps.batch.outputs.numbers != '[]'
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Install the browser tool
+        # The agent checks its findings in a real browser
+        # (docs/agents/agent-browser.md). Installed here, so the agent does
+        # not spend its own turns downloading it.
+        if: steps.batch.outputs.numbers != '[]'
+        run: |
+          npm install -g agent-browser
+          agent-browser install
+
       - name: Explore
         if: steps.batch.outputs.numbers != '[]'
         env:
