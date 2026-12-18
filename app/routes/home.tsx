@@ -18,13 +18,14 @@ import {
   Sun,
 } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
+import { cn } from "~/lib/utils";
 import { DevUI } from "~/components/dev-ui";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { eq } from "drizzle-orm";
 import { db } from "~/db";
 import { users } from "~/db/schema";
-import { landing } from "~/modules/landing/index.server";
+import { landing, type FeaturedCourse } from "~/modules/landing/index.server";
 
 function getAllUsers() {
   return db.select().from(users).all();
@@ -32,6 +33,68 @@ function getAllUsers() {
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
+}
+
+function CourseCard({
+  course,
+  eyebrow,
+  className,
+  cardClassName,
+  titleClassName,
+  Title = "h3",
+}: {
+  course: FeaturedCourse;
+  eyebrow?: string;
+  className?: string;
+  cardClassName: string;
+  titleClassName?: string;
+  // The hero card sits straight under the page's h1, so it takes h2.
+  Title?: "h2" | "h3";
+}) {
+  return (
+    <Link to={`/courses/${course.slug}`} className={cn("group", className)}>
+      <Card
+        className={cn("overflow-hidden pt-0 transition-shadow", cardClassName)}
+      >
+        <CourseImage
+          src={course.coverImageUrl}
+          alt={course.title}
+          className="aspect-video w-full object-cover"
+        />
+        <CardHeader>
+          {eyebrow && (
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">
+              {eyebrow}
+            </p>
+          )}
+          <Title
+            className={cn(
+              "font-semibold leading-snug group-hover:text-primary",
+              titleClassName
+            )}
+          >
+            {course.title}
+          </Title>
+        </CardHeader>
+        <CardContent>
+          <p className="line-clamp-2 text-sm text-muted-foreground">
+            {course.description}
+          </p>
+        </CardContent>
+        <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <User className="size-3" />
+            {course.instructorName}
+          </span>
+          <span className="flex items-center gap-1">
+            <BookOpen className="size-3" />
+            {course.lessonCount}{" "}
+            {course.lessonCount === 1 ? "lesson" : "lessons"}
+          </span>
+        </CardFooter>
+      </Card>
+    </Link>
+  );
 }
 
 export function meta() {
@@ -185,41 +248,14 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               aria-hidden
               className="absolute -inset-3 rotate-2 rounded-2xl bg-primary/10"
             />
-            <Link
-              to={`/courses/${newestCourse.slug}`}
-              className="group relative block"
-            >
-              <Card className="overflow-hidden pt-0 shadow-lg transition-shadow group-hover:shadow-xl">
-                <CourseImage
-                  src={newestCourse.coverImageUrl}
-                  alt={newestCourse.title}
-                  className="aspect-video w-full object-cover"
-                />
-                <CardHeader>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-primary">
-                    New · {newestCourse.categoryName}
-                  </p>
-                  <h2 className="text-xl font-semibold leading-snug group-hover:text-primary">
-                    {newestCourse.title}
-                  </h2>
-                </CardHeader>
-                <CardContent>
-                  <p className="line-clamp-2 text-sm text-muted-foreground">
-                    {newestCourse.description}
-                  </p>
-                </CardContent>
-                <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <User className="size-3" />
-                    {newestCourse.instructorName}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <BookOpen className="size-3" />
-                    {newestCourse.lessonCount} lessons
-                  </span>
-                </CardFooter>
-              </Card>
-            </Link>
+            <CourseCard
+              course={newestCourse}
+              eyebrow={`New · ${newestCourse.categoryName}`}
+              className="relative block"
+              cardClassName="shadow-lg group-hover:shadow-xl"
+              titleClassName="text-xl"
+              Title="h2"
+            />
           </div>
         )}
       </section>
@@ -251,7 +287,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                 Featured Courses
               </h2>
               <p className="mt-2 text-muted-foreground">
-                Start learning with our most popular courses
+                Start learning with our newest courses
               </p>
             </div>
             <Button asChild variant="outline">
@@ -263,39 +299,11 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {featuredCourses.map((course) => (
-              <Link
+              <CourseCard
                 key={course.id}
-                to={`/courses/${course.slug}`}
-                className="group"
-              >
-                <Card className="h-full overflow-hidden pt-0 transition-shadow group-hover:shadow-md">
-                  <CourseImage
-                    src={course.coverImageUrl}
-                    alt={course.title}
-                    className="aspect-video w-full object-cover"
-                  />
-                  <CardHeader>
-                    <h3 className="font-semibold leading-snug group-hover:text-primary">
-                      {course.title}
-                    </h3>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="line-clamp-2 text-sm text-muted-foreground">
-                      {course.description}
-                    </p>
-                  </CardContent>
-                  <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1">
-                      <User className="size-3" />
-                      {course.instructorName}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <BookOpen className="size-3" />
-                      {course.lessonCount} lessons
-                    </span>
-                  </CardFooter>
-                </Card>
-              </Link>
+                course={course}
+                cardClassName="h-full group-hover:shadow-md"
+              />
             ))}
           </div>
         </section>
