@@ -63,34 +63,39 @@ function getLessonCounts(db: Db, courseIds: number[]) {
   return new Map(rows.map((row) => [row.courseId, row.count]));
 }
 
+const countRows = sql<number>`count(*)`;
+
+function onlyCount([row]: { count: number }[]) {
+  return row.count;
+}
+
 function countPublishedCourses(db: Db) {
-  const [{ count }] = db
-    .select({ count: sql<number>`count(*)` })
-    .from(courses)
-    .where(isPublished)
-    .all();
-  return count;
+  return onlyCount(
+    db.select({ count: countRows }).from(courses).where(isPublished).all()
+  );
 }
 
 function countPublishedLessons(db: Db) {
-  const [{ count }] = db
-    .select({ count: sql<number>`count(*)` })
-    .from(lessons)
-    .innerJoin(modules, eq(lessons.moduleId, modules.id))
-    .innerJoin(courses, and(eq(modules.courseId, courses.id), isPublished))
-    .all();
-  return count;
+  return onlyCount(
+    db
+      .select({ count: countRows })
+      .from(lessons)
+      .innerJoin(modules, eq(lessons.moduleId, modules.id))
+      .innerJoin(courses, and(eq(modules.courseId, courses.id), isPublished))
+      .all()
+  );
 }
 
 // Only categories that hold a published course: an empty category is not
 // something a visitor can browse.
 function countCategoriesWithCourses(db: Db) {
-  const [{ count }] = db
-    .select({ count: sql<number>`count(distinct ${courses.categoryId})` })
-    .from(courses)
-    .where(isPublished)
-    .all();
-  return count;
+  return onlyCount(
+    db
+      .select({ count: sql<number>`count(distinct ${courses.categoryId})` })
+      .from(courses)
+      .where(isPublished)
+      .all()
+  );
 }
 
 export function getLandingPage(db: Db): LandingPage {
